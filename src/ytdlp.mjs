@@ -3,11 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expandTilde, resolveOutputTemplate } from './config.mjs';
 
+// Node.js her zaman kurulu olduğu için YouTube EJS / n-challenge (HTTP 403) korumasını otomatik çözer
+export const EJS_RUNTIME_ARGS = ['--js-runtimes', 'node,deno', '--remote-components', 'ejs:github'];
+
 export function updateYtdlpBinary() {
   return new Promise((resolve, reject) => {
     const child = spawn(
       'python3',
-      ['-m', 'pip', 'install', '-U', '--user', '--break-system-packages', 'yt-dlp'],
+      ['-m', 'pip', 'install', '-U', '--user', '--break-system-packages', 'yt-dlp[default]'],
       { stdio: ['ignore', 'pipe', 'pipe'] }
     );
     let out = '';
@@ -166,6 +169,7 @@ export async function probeUrl(url, config, overrides = {}) {
     '--dump-single-json',
     '--flat-playlist',
     '--no-warnings',
+    ...EJS_RUNTIME_ARGS,
     ...buildCookieArgs(config, overrides),
     url,
   ];
@@ -205,6 +209,7 @@ export async function fetchSingleVideoInfo(url, config, overrides = {}) {
     '--dump-single-json',
     '--no-playlist',
     '--no-warnings',
+    ...EJS_RUNTIME_ARGS,
     ...buildCookieArgs(config, overrides),
     url,
   ];
@@ -353,6 +358,7 @@ export function buildDownloadArgs({
     '--newline',
     '--progress',
     '--no-warnings',
+    ...EJS_RUNTIME_ARGS,
     '--progress-template',
     'download:__YOINKX_PROG__|%(progress._percent_str)s|%(progress._total_bytes_str,progress._total_bytes_estimate_str)s|%(progress._speed_str)s|%(progress._eta_str)s',
     '--print',
@@ -466,7 +472,16 @@ export function executeDownload(args, { onProgress, onStage }) {
 
       if (trimmed.startsWith('__YOINKX_FILE__|')) {
         const fp = trimmed.slice('__YOINKX_FILE__|'.length).trim();
-        if (fp) savedFiles.push(fp);
+        if (fp && fp !== 'NA') savedFiles.push(fp);
+        return;
+      }
+
+      // --skip-download + --write-thumbnail durumunda kaydedilen kapak görseli yolunu yakala
+      const thumbMatch =
+        trimmed.match(/^\[ThumbnailsConvertor\] Converting thumbnail .* to:\s*(.+)$/) ||
+        trimmed.match(/^\[info\] Writing video thumbnail .* to:\s*(.+)$/);
+      if (thumbMatch && thumbMatch[1]) {
+        savedFiles.push(thumbMatch[1].trim());
         return;
       }
 

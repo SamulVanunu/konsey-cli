@@ -55,8 +55,8 @@ else
   warn "Sistemde 'yt-dlp' bulunamadı."
   if command -v python3 >/dev/null 2>&1; then
     info "Python3 üzerinden yt-dlp kullanıcı dizinine kuruluyor..."
-    python3 -m pip install -U --user yt-dlp 2>/dev/null || \
-    python3 -m pip install -U --user --break-system-packages yt-dlp 2>/dev/null || \
+    python3 -m pip install -U --user "yt-dlp[default]" 2>/dev/null || \
+    python3 -m pip install -U --user --break-system-packages "yt-dlp[default]" 2>/dev/null || \
     warn "Otomatik yt-dlp kurulumu atlandı. Kurulum sonrası 'pipx install yt-dlp' veya 'brew install yt-dlp' çalıştırın."
   else
     warn "Lütfen paket yöneticinizle 'yt-dlp' kurun (örn: sudo apt install yt-dlp / brew install yt-dlp)."

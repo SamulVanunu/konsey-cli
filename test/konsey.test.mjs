@@ -96,6 +96,8 @@ test('CLI argümanları ve yt-dlp komut üretimi (çerez, altyazı, kesit, şabl
 
   assert.ok(args.includes('--cookies-from-browser'));
   assert.ok(args.includes('firefox'));
+  assert.ok(args.includes('--js-runtimes'));
+  assert.ok(args.includes('--remote-components'));
   assert.ok(args.includes('-S'));
   assert.ok(args.includes('res:1080'));
   assert.ok(args.includes('--download-sections'));
