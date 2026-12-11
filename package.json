@@ -1,0 +1,58 @@
+{
+  "name": "konsey-cli",
+  "version": "1.0.0",
+  "description": "KONSEY — VADİ DOWNLOAD | Açık Kaynak, Sıfır Bağımlılıklı Terminal Video ve Ses İndirme Sistemi (yt-dlp + ffmpeg)",
+  "type": "module",
+  "main": "src/index.mjs",
+  "bin": {
+    "konsey": "./bin/konsey.mjs",
+    "kv": "./bin/konsey.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "assets/banner.png",
+    "assets/icon.png",
+    "assets/logo-horizontal.png",
+    "assets/symbol.png",
+    "install.sh",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "start": "node ./bin/konsey.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SamulVanunu/konsey-cli.git"
+  },
+  "homepage": "https://github.com/SamulVanunu/konsey-cli#readme",
+  "bugs": {
+    "url": "https://github.com/SamulVanunu/konsey-cli/issues"
+  },
+  "author": "SamulVanunu (https://github.com/SamulVanunu)",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "os": [
+    "linux",
+    "darwin",
+    "win32"
+  ],
+  "keywords": [
+    "konsey",
+    "konsey-cli",
+    "vadi-download",
+    "cli",
+    "tui",
+    "yt-dlp",
+    "ffmpeg",
+    "video-downloader",
+    "youtube",
+    "instagram",
+    "tiktok",
+    "twitter"
+  ],
+  "license": "MIT"
+}
