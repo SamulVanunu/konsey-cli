@@ -10,6 +10,9 @@
   </p>
 
   <p>
+    <a href="https://youtu.be/skZKs_P_8hg">
+      <img src="https://img.shields.io/badge/%E2%96%B6%20YouTube-Tan%C4%B1t%C4%B1m%20Videosunu%20%C4%B0zle-9E1010?style=flat-square&logo=youtube&logoColor=white&labelColor=0A0A0C" alt="YouTube Tanıtım Videosu" />
+    </a>
     <a href="https://github.com/SamulVanunu/konsey-cli/actions/workflows/ci.yml">
       <img src="https://github.com/SamulVanunu/konsey-cli/actions/workflows/ci.yml/badge.svg" alt="Konsey CI" />
     </a>
@@ -20,6 +23,17 @@
     <img src="https://img.shields.io/badge/Version-v1.0.0-16181D?style=flat-square&labelColor=0A0A0C&color=9E1010" alt="v1.0.0" />
     <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20macOS%20%7C%20Windows-16181D?style=flat-square&labelColor=0A0A0C&color=C2C7D0" alt="Platform" />
   </p>
+</div>
+
+---
+
+## 🎬 Tanıtım & Kurulum Videosu
+
+<div align="center">
+  <a href="https://youtu.be/skZKs_P_8hg" target="_blank">
+    <img src="./assets/youtube-thumb.png" alt="KONSEY CLI YouTube Tanıtım Videosunu İzle" width="720" />
+  </a>
+  <p><sub>👆 Videoyu YouTube'da izlemek için görsele tıklayın: <a href="https://youtu.be/skZKs_P_8hg">https://youtu.be/skZKs_P_8hg</a></sub></p>
 </div>
 
 ---
