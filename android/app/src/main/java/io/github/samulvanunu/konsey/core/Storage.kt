@@ -1,0 +1,236 @@
+package io.github.samulvanunu.konsey.core
+
+import android.content.ContentValues
+import android.content.Context
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * src/config.mjs karşılığı: kalıcı ayarlar, geçmiş (history.json), çerez dosyası
+ * ve indirilen dosyaların genel klasörlere (Download/KONSEY, Music/KONSEY) aktarılması.
+ */
+object Storage {
+
+    const val FOLDER = "KONSEY"
+    private const val PREFS = "konsey_config"
+    private const val MAX_HISTORY = 200
+
+    private val _settings = MutableStateFlow(KonseySettings())
+    val settings: StateFlow<KonseySettings> = _settings.asStateFlow()
+
+    private val _history = MutableStateFlow<List<HistoryEntry>>(emptyList())
+    val history: StateFlow<List<HistoryEntry>> = _history.asStateFlow()
+
+    private lateinit var appContext: Context
+
+    fun init(context: Context) {
+        appContext = context.applicationContext
+        _settings.value = loadSettings()
+        _history.value = loadHistory()
+    }
+
+    // ---------- Ayarlar ----------
+
+    private fun prefs() = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun loadSettings(): KonseySettings {
+        val p = prefs()
+        val d = KonseySettings()
+        return KonseySettings(
+            theme = p.getString("theme", d.theme) ?: d.theme,
+            filenameTemplateId = p.getString("filenameTemplateId", d.filenameTemplateId) ?: d.filenameTemplateId,
+            defaultAudioFormat = p.getString("defaultAudioFormat", d.defaultAudioFormat) ?: d.defaultAudioFormat,
+            audioToMusic = p.getBoolean("audioToMusic", d.audioToMusic),
+            subtitleLangs = p.getString("subtitleLangs", d.subtitleLangs) ?: d.subtitleLangs,
+            autoSubtitles = p.getBoolean("autoSubtitles", d.autoSubtitles),
+            embedMetadata = p.getBoolean("embedMetadata", d.embedMetadata),
+            embedThumbnailOnAudio = p.getBoolean("embedThumbnailOnAudio", d.embedThumbnailOnAudio),
+            sponsorBlockRemove = p.getBoolean("sponsorBlockRemove", d.sponsorBlockRemove),
+            clipboardAutoDetect = p.getBoolean("clipboardAutoDetect", d.clipboardAutoDetect),
+            hasCookies = cookiesFile(appContext) != null,
+        )
+    }
+
+    fun updateSettings(transform: (KonseySettings) -> KonseySettings) {
+        val s = transform(_settings.value)
+        prefs().edit()
+            .putString("theme", s.theme)
+            .putString("filenameTemplateId", s.filenameTemplateId)
+            .putString("defaultAudioFormat", s.defaultAudioFormat)
+            .putBoolean("audioToMusic", s.audioToMusic)
+            .putString("subtitleLangs", s.subtitleLangs)
+            .putBoolean("autoSubtitles", s.autoSubtitles)
+            .putBoolean("embedMetadata", s.embedMetadata)
+            .putBoolean("embedThumbnailOnAudio", s.embedThumbnailOnAudio)
+            .putBoolean("sponsorBlockRemove", s.sponsorBlockRemove)
+            .putBoolean("clipboardAutoDetect", s.clipboardAutoDetect)
+            .apply()
+        _settings.value = s
+    }
+
+    // ---------- Çerezler (yaş kısıtlı / üye içerikleri) ----------
+
+    fun cookiesFile(context: Context): File? =
+        File(context.filesDir, "cookies.txt").takeIf { it.exists() && it.length() > 0 }
+
+    fun importCookies(context: Context, uri: Uri): Boolean {
+        val target = File(context.filesDir, "cookies.txt")
+        val ok = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                target.outputStream().use { input.copyTo(it) }
+            } != null
+        }.getOrDefault(false)
+        _settings.value = _settings.value.copy(hasCookies = cookiesFile(context) != null)
+        return ok
+    }
+
+    fun clearCookies(context: Context) {
+        File(context.filesDir, "cookies.txt").delete()
+        _settings.value = _settings.value.copy(hasCookies = false)
+    }
+
+    // ---------- Geçmiş ----------
+
+    private fun historyFile() = File(appContext.filesDir, "history.json")
+
+    private fun loadHistory(): List<HistoryEntry> = runCatching {
+        val f = historyFile()
+        if (!f.exists()) return emptyList()
+        val arr = JSONArray(f.readText())
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val files = o.optJSONArray("files")
+            HistoryEntry(
+                id = o.optLong("id"),
+                url = o.optString("url"),
+                title = o.optString("title"),
+                platform = o.optString("platform"),
+                detail = o.optString("detail"),
+                kind = o.optString("kind"),
+                ok = o.optBoolean("ok", true),
+                error = if (o.isNull("error")) null else o.optString("error"),
+                timestamp = o.optLong("timestamp"),
+                files = if (files == null) emptyList() else (0 until files.length()).map { files.optString(it) },
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    @Synchronized
+    fun appendHistory(entry: HistoryEntry) {
+        val list = (listOf(entry) + _history.value).take(MAX_HISTORY)
+        _history.value = list
+        saveHistory(list)
+    }
+
+    @Synchronized
+    fun clearHistory() {
+        _history.value = emptyList()
+        saveHistory(emptyList())
+    }
+
+    private fun saveHistory(list: List<HistoryEntry>) {
+        val arr = JSONArray()
+        list.forEach { h ->
+            arr.put(
+                JSONObject()
+                    .put("id", h.id)
+                    .put("url", h.url)
+                    .put("title", h.title)
+                    .put("platform", h.platform)
+                    .put("detail", h.detail)
+                    .put("kind", h.kind)
+                    .put("ok", h.ok)
+                    .put("error", h.error ?: JSONObject.NULL)
+                    .put("timestamp", h.timestamp)
+                    .put("files", JSONArray(h.files))
+            )
+        }
+        runCatching { historyFile().writeText(arr.toString()) }
+    }
+
+    // ---------- Dosyaları genel klasöre aktarma ----------
+
+    private val audioExt = setOf("mp3", "m4a", "opus", "wav", "ogg", "flac", "aac")
+
+    fun jobDir(context: Context, jobId: String) = File(File(context.cacheDir, "jobs"), jobId)
+
+    /**
+     * yt-dlp önce uygulamanın kendi önbellek klasörüne indirir (yarım dosyalar görünmesin diye),
+     * sonra bitmiş dosyalar Download/KONSEY (ses ise Music/KONSEY) altına kopyalanır.
+     * Döndürülen değer: kullanıcıya gösterilecek göreli yollar.
+     */
+    fun exportJobFiles(context: Context, srcDir: File): List<String> {
+        val settings = _settings.value
+        val result = mutableListOf<String>()
+        srcDir.walkTopDown()
+            .filter { it.isFile }
+            .filterNot { it.name.endsWith(".part") || it.name.endsWith(".ytdl") || it.name.endsWith(".temp") }
+            .forEach { file ->
+                val rel = file.relativeTo(srcDir).parent.orEmpty()
+                val isAudio = file.extension.lowercase() in audioExt
+                val base = if (isAudio && settings.audioToMusic) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_DOWNLOADS
+                val relDir = listOf(base, FOLDER, rel).filter { it.isNotEmpty() }.joinToString("/")
+                if (copyToPublic(context, file, relDir, isAudio)) {
+                    result += "$relDir/${file.name}"
+                }
+            }
+        srcDir.deleteRecursively()
+        return result
+    }
+
+    private fun mimeOf(f: File): String = when (f.extension.lowercase()) {
+        "mp4" -> "video/mp4"
+        "webm" -> "video/webm"
+        "mkv" -> "video/x-matroska"
+        "mp3" -> "audio/mpeg"
+        "m4a" -> "audio/mp4"
+        "opus", "ogg" -> "audio/ogg"
+        "wav" -> "audio/wav"
+        "flac" -> "audio/flac"
+        "png" -> "image/png"
+        "jpg", "jpeg" -> "image/jpeg"
+        "webp" -> "image/webp"
+        "srt" -> "application/x-subrip"
+        "vtt" -> "text/vtt"
+        else -> "application/octet-stream"
+    }
+
+    private fun copyToPublic(context: Context, file: File, relDir: String, isAudio: Boolean): Boolean = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val collection = if (isAudio && relDir.startsWith(Environment.DIRECTORY_MUSIC)) {
+                MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            } else {
+                MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeOf(file))
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "$relDir/")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(collection, values) ?: return@runCatching false
+            resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
+            values.clear()
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            true
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = File(Environment.getExternalStorageDirectory(), relDir).apply { mkdirs() }
+            val target = File(dir, file.name)
+            file.copyTo(target, overwrite = true)
+            MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), null, null)
+            true
+        }
+    }.getOrDefault(false)
+}

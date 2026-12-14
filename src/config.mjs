@@ -5,6 +5,13 @@ import os from 'node:os';
 const HOME = os.homedir();
 const XDG_CONFIG = process.env.XDG_CONFIG_HOME || path.join(HOME, '.config');
 
+// Android / Termux: termux-setup-storage sonrası telefonun genel klasörleri ~/storage altında görünür
+export const IS_TERMUX = Boolean(process.env.TERMUX_VERSION || (process.env.PREFIX || '').includes('com.termux'));
+const TERMUX_STORAGE = path.join(HOME, 'storage');
+const HAS_TERMUX_STORAGE = IS_TERMUX && fs.existsSync(TERMUX_STORAGE);
+const DEFAULT_DOWNLOAD_DIR = HAS_TERMUX_STORAGE ? path.join(TERMUX_STORAGE, 'downloads', 'KONSEY') : path.join(HOME, 'Downloads');
+const DEFAULT_AUDIO_DIR = HAS_TERMUX_STORAGE ? path.join(TERMUX_STORAGE, 'music', 'KONSEY') : path.join(HOME, 'Music');
+
 export const CONFIG_DIR = path.join(XDG_CONFIG, 'konsey');
 export const CONFIG_PATH = path.join(CONFIG_DIR, 'config.json');
 export const HISTORY_PATH = path.join(CONFIG_DIR, 'history.json');
@@ -61,8 +68,8 @@ export const DEFAULT_CONFIG = {
   logoStyle: 'grid',
   tagline: 'VADİ DOWNLOAD — TERMİNAL VİDEO İNDİRME SİSTEMİ',
   customAsciiLines: [],
-  downloadDir: path.join(HOME, 'Downloads'),
-  audioDir: path.join(HOME, 'Music'),
+  downloadDir: DEFAULT_DOWNLOAD_DIR,
+  audioDir: DEFAULT_AUDIO_DIR,
   separateAudioDir: false,
   filenameTemplateId: 'clean',
   customFilenameTemplate: '',

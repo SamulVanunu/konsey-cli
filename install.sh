@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# KONSEY — VADİ DOWNLOAD // Tek Satırlık Otomatik Kurulum Betiği (Linux & macOS)
+# KONSEY — VADİ DOWNLOAD // Tek Satırlık Otomatik Kurulum Betiği (Linux, macOS & Android/Termux)
 # Kullanım:
 #   curl -fsSL https://raw.githubusercontent.com/SamulVanunu/konsey-cli/main/install.sh | bash
 # Kaldırma:
@@ -35,6 +35,16 @@ if [[ "${1:-}" == "--uninstall" || "${1:-}" == "uninstall" ]]; then
   ok "Konsey dosyaları ve komut bağlantıları temizlendi."
   printf "${MUTED}Not: Kullanıcı ayarlarınız (~/.config/konsey) korundu.${RESET}\n\n"
   exit 0
+fi
+
+# 0. Android / Termux: bağımlılıkları pkg ile kur
+if [[ -n "${TERMUX_VERSION:-}" ]] || [[ "${PREFIX:-}" == *"com.termux"* ]]; then
+  info "Termux (Android) algılandı. Bağımlılıklar kuruluyor..."
+  pkg install -y nodejs-lts python ffmpeg git >/dev/null 2>&1 || pkg install -y nodejs python ffmpeg git || warn "pkg kurulumu tamamlanamadı."
+  command -v yt-dlp >/dev/null 2>&1 || pip install -U "yt-dlp[default]" || warn "yt-dlp kurulamadı: 'pip install yt-dlp' deneyin."
+  [[ -d "$HOME/storage" ]] || warn "Telefon klasörlerine kaydetmek için bir kez 'termux-setup-storage' çalıştırın."
+  command -v termux-clipboard-get >/dev/null 2>&1 || warn "Pano algılama için Termux:API uygulamasını ve 'pkg install termux-api' paketini kurun."
+  BIN_DIR="${KONSEY_BIN_DIR:-$PREFIX/bin}"
 fi
 
 # 1. Node.js 18+ kontrolü

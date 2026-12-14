@@ -1,0 +1,111 @@
+name: KONSEY Android
+
+# main dalına android/ altında değişiklik gelince APK derlenir (Actions > Artifacts).
+# "mobile-v1.0.0" gibi bir etiket gönderilince APK'lar GitHub Releases'e yüklenir.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
+    tags:
+      - "mobile-v*"
+  pull_request:
+    paths:
+      - "android/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: APK derle
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+
+    steps:
+      - name: Depoyu al
+        uses: actions/checkout@v4
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Sürüm bilgisi
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/mobile-v* ]]; then
+            VERSION_NAME="${GITHUB_REF#refs/tags/mobile-v}"
+          else
+            VERSION_NAME="1.0.0-dev.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "KONSEY_VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
+          echo "KONSEY_VERSION_CODE=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          echo "Sürüm: ${VERSION_NAME} (${GITHUB_RUN_NUMBER})"
+
+      - name: İmza anahtarı (varsa)
+        env:
+          KEYSTORE_B64: ${{ secrets.KONSEY_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KONSEY_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KONSEY_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KONSEY_KEY_PASSWORD }}
+        run: |
+          if [[ -n "${KEYSTORE_B64}" ]]; then
+            echo "${KEYSTORE_B64}" | base64 -d > "${RUNNER_TEMP}/konsey.jks"
+            {
+              echo "KONSEY_KEYSTORE_PATH=${RUNNER_TEMP}/konsey.jks"
+              echo "KONSEY_KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD}"
+              echo "KONSEY_KEY_ALIAS=${KEY_ALIAS}"
+              echo "KONSEY_KEY_PASSWORD=${KEY_PASSWORD}"
+            } >> "$GITHUB_ENV"
+            echo "Kalıcı imza anahtarı kullanılacak."
+          else
+            echo "::warning::KONSEY_KEYSTORE_BASE64 tanımlı değil; APK geçici debug anahtarıyla imzalanacak (güncellemeler üzerine kurulamayabilir)."
+          fi
+
+      - name: Birim testleri
+        run: gradle --no-daemon testDebugUnitTest
+
+      - name: APK derle
+        run: gradle --no-daemon assembleRelease
+
+      - name: APK'ları adlandır
+        run: |
+          mkdir -p dist
+          for f in app/build/outputs/apk/release/*.apk; do
+            abi="$(basename "$f" .apk | sed -e 's/^app-//' -e 's/-release$//')"
+            cp "$f" "dist/KONSEY-${KONSEY_VERSION_NAME}-${abi}.apk"
+          done
+          ls -la dist
+
+      - name: Artifact olarak yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: KONSEY-${{ env.KONSEY_VERSION_NAME }}
+          path: android/dist/*.apk
+
+      - name: GitHub Release
+        if: startsWith(github.ref, 'refs/tags/mobile-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: KONSEY Mobil ${{ env.KONSEY_VERSION_NAME }}
+          files: android/dist/*.apk
+          body: |
+            ## KONSEY Mobil (Android) ${{ env.KONSEY_VERSION_NAME }}
+
+            **Hangi dosyayı indirmeliyim?**
+            - Çoğu telefon: `KONSEY-${{ env.KONSEY_VERSION_NAME }}-arm64-v8a.apk`
+            - Eski 32-bit telefonlar: `armeabi-v7a`
+            - Emin değilseniz: `universal` (tüm cihazlarda çalışır, daha büyüktür)
+
+            Kurulum: APK'yı açın → "Bilinmeyen kaynaklara izin ver" → Yükle.
+            İlk açılışta indirme motoru (yt-dlp + Python + ffmpeg) birkaç saniyede hazırlanır.

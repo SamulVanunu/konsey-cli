@@ -1,0 +1,155 @@
+package io.github.samulvanunu.konsey.core
+
+data class Resolution(
+    val height: Int,          // kısa kenar (dikey videoda genişlik)
+    val rawWidth: Int?,
+    val rawHeight: Int,
+    val isVertical: Boolean,
+    val fps: Double,
+    val estBytes: Long,
+)
+
+data class Chapter(val title: String, val start: Double, val end: Double)
+
+data class VideoInfo(
+    val id: String,
+    val title: String,
+    val uploader: String,
+    val duration: Double?,
+    val extractor: String,
+    val webpageUrl: String,
+    val thumbnail: String,
+    val resolutions: List<Resolution>,
+    val bestAudioSize: Long,
+    val hasSubtitles: Boolean,
+    val subLangs: List<String>,
+    val chapters: List<Chapter>,
+) {
+    val platform: String get() = Format.platformName(extractor, webpageUrl)
+}
+
+data class PlaylistEntry(
+    val index: Int,
+    val id: String,
+    val title: String,
+    val duration: Double?,
+    val url: String,
+)
+
+data class PlaylistInfo(
+    val id: String,
+    val title: String,
+    val uploader: String,
+    val webpageUrl: String,
+    val entries: List<PlaylistEntry>,
+)
+
+sealed class ProbeResult {
+    data class Single(val info: VideoInfo) : ProbeResult()
+    data class Playlist(val info: PlaylistInfo) : ProbeResult()
+}
+
+sealed class QualityChoice {
+    /** height == null → en yüksek kalite (otomatik) */
+    data class Video(val height: Int? = null) : QualityChoice()
+    data class Audio(val format: String) : QualityChoice()
+    data object ThumbnailOnly : QualityChoice()
+
+    val label: String
+        get() = when (this) {
+            is Video -> if (height == null) "En yüksek" else "${height}p"
+            is Audio -> format.uppercase()
+            ThumbnailOnly -> "Kapak"
+        }
+    val kind: String
+        get() = when (this) {
+            is Video -> "video"
+            is Audio -> "audio"
+            ThumbnailOnly -> "thumbnail"
+        }
+}
+
+data class Extras(
+    val clip: ClipInfo? = null,
+    val exactCut: Boolean = false,
+    val downloadSubs: Boolean = false,
+    val subLangs: String = "tr,en",
+    val autoSubs: Boolean = true,
+    val embedSubs: Boolean = false,
+    val saveThumbnail: Boolean = false,
+    val sponsorBlock: Boolean = false,
+)
+
+data class KonseySettings(
+    val theme: String = "konsey",
+    val filenameTemplateId: String = "clean",
+    val defaultAudioFormat: String = "mp3",
+    val audioToMusic: Boolean = true,
+    val subtitleLangs: String = "tr,en",
+    val autoSubtitles: Boolean = true,
+    val embedMetadata: Boolean = true,
+    val embedThumbnailOnAudio: Boolean = true,
+    val sponsorBlockRemove: Boolean = false,
+    val clipboardAutoDetect: Boolean = true,
+    val hasCookies: Boolean = false,
+)
+
+data class HistoryEntry(
+    val id: Long,
+    val url: String,
+    val title: String,
+    val platform: String,
+    val detail: String,      // "1080p · MP4", "MP3", "Kesit 00:05 → 00:15"
+    val kind: String,        // video | audio | thumbnail | clip
+    val ok: Boolean,
+    val error: String?,
+    val timestamp: Long,
+    val files: List<String>,
+)
+
+enum class JobStatus { QUEUED, RUNNING, PROCESSING, DONE, FAILED, CANCELED }
+
+data class DownloadJob(
+    val id: String,
+    val url: String,
+    val title: String,
+    val thumbnail: String,
+    val platform: String,
+    val quality: QualityChoice,
+    val extras: Extras,
+    val playlistItems: String? = null,
+    val status: JobStatus = JobStatus.QUEUED,
+    val percent: Float = 0f,
+    val speed: String = "",
+    val eta: String = "",
+    val stage: String = "",
+    val error: String? = null,
+    val files: List<String> = emptyList(),
+) {
+    val detail: String
+        get() = buildList {
+            add(
+                when (quality) {
+                    is QualityChoice.Video -> "${quality.label} · MP4"
+                    is QualityChoice.Audio -> quality.label
+                    QualityChoice.ThumbnailOnly -> "Kapak PNG"
+                }
+            )
+            extras.clip?.let { add("Kesit ${it.display}") }
+            playlistItems?.let { items -> add("${items.split(',').size} video") }
+        }.joinToString(" · ")
+}
+
+object FilenameTemplates {
+    data class Template(val id: String, val label: String, val template: String)
+
+    val all = listOf(
+        Template("clean", "Sade başlık", "%(title)s.%(ext)s"),
+        Template("channel_folder", "Kanal klasörü", "%(uploader,channel|Unknown)s/%(title)s.%(ext)s"),
+        Template("dated", "Tarih + başlık", "%(upload_date>%Y-%m-%d,release_date>%Y-%m-%d|Tarihsiz)s - %(title)s.%(ext)s"),
+        Template("channel_dated", "Kanal + tarih", "%(uploader,channel|Unknown)s/%(upload_date>%Y-%m-%d|0000-00-00)s_%(title)s [%(id)s].%(ext)s"),
+        Template("playlist_indexed", "Playlist sıralı", "%(playlist_title|Single)s/%(playlist_index|00)02d - %(title)s.%(ext)s"),
+    )
+
+    fun byId(id: String): Template = all.firstOrNull { it.id == id } ?: all.first()
+}

@@ -1,0 +1,299 @@
+package io.github.samulvanunu.konsey.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import io.github.samulvanunu.konsey.core.ClipResult
+import io.github.samulvanunu.konsey.core.Extras
+import io.github.samulvanunu.konsey.core.Format
+import io.github.samulvanunu.konsey.core.PlaylistInfo
+import io.github.samulvanunu.konsey.core.ProbeResult
+import io.github.samulvanunu.konsey.core.QualityChoice
+import io.github.samulvanunu.konsey.core.Storage
+import io.github.samulvanunu.konsey.core.VideoInfo
+import io.github.samulvanunu.konsey.core.YtDlp
+import io.github.samulvanunu.konsey.download.DownloadQueue
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** Ana ekranda seçilen hızlı mod (Video / Ses / Kesit / Kapak) */
+enum class QuickMode { VIDEO, AUDIO, CLIP, THUMB }
+
+sealed class ProbeState {
+    data object Idle : ProbeState()
+    data class Loading(val url: String) : ProbeState()
+    data class Error(val url: String, val message: String) : ProbeState()
+    data class Ready(val url: String) : ProbeState()
+}
+
+/** Kesit ve ekstralar ekranının düzenlenebilir hali */
+data class ExtrasForm(
+    val clipEnabled: Boolean = false,
+    val clipStart: String = "00:00",
+    val clipEnd: String = "",
+    val exactCut: Boolean = false,
+    val downloadSubs: Boolean = false,
+    val subLangs: String = "tr,en",
+    val saveThumbnail: Boolean = false,
+    val sponsorBlock: Boolean = false,
+)
+
+sealed class NavEvent {
+    data object ToFormat : NavEvent()
+    data object ToPlaylist : NavEvent()
+    data object ToDownloads : NavEvent()
+}
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val _urlInput = MutableStateFlow("")
+    val urlInput: StateFlow<String> = _urlInput.asStateFlow()
+
+    /** Panoda bulunan ve henüz yoksayılmamış bağlantı */
+    private val _clipboardUrl = MutableStateFlow<String?>(null)
+    val clipboardUrl: StateFlow<String?> = _clipboardUrl.asStateFlow()
+    private val dismissedClips = mutableSetOf<String>()
+
+    private val _mode = MutableStateFlow(QuickMode.VIDEO)
+    val mode: StateFlow<QuickMode> = _mode.asStateFlow()
+
+    private val _probe = MutableStateFlow<ProbeState>(ProbeState.Idle)
+    val probe: StateFlow<ProbeState> = _probe.asStateFlow()
+
+    private val _video = MutableStateFlow<VideoInfo?>(null)
+    val video: StateFlow<VideoInfo?> = _video.asStateFlow()
+
+    private val _playlist = MutableStateFlow<PlaylistInfo?>(null)
+    val playlist: StateFlow<PlaylistInfo?> = _playlist.asStateFlow()
+
+    private val _selectedItems = MutableStateFlow<Set<Int>>(emptySet())
+    val selectedItems: StateFlow<Set<Int>> = _selectedItems.asStateFlow()
+
+    private val _quality = MutableStateFlow<QualityChoice>(QualityChoice.Video())
+    val quality: StateFlow<QualityChoice> = _quality.asStateFlow()
+
+    private val _extras = MutableStateFlow(ExtrasForm())
+    val extras: StateFlow<ExtrasForm> = _extras.asStateFlow()
+
+    private val _message = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val message: SharedFlow<String> = _message.asSharedFlow()
+
+    private val _nav = MutableSharedFlow<NavEvent>(extraBufferCapacity = 4)
+    val nav: SharedFlow<NavEvent> = _nav.asSharedFlow()
+
+    private var probeJob: Job? = null
+
+    fun setUrl(text: String) { _urlInput.value = text }
+    fun setMode(m: QuickMode) { _mode.value = m }
+
+    fun onClipboardText(text: String?) {
+        if (!Storage.settings.value.clipboardAutoDetect) return
+        val url = Format.extractFirstUrl(text) ?: return
+        if (url in dismissedClips) return
+        _clipboardUrl.value = url
+    }
+
+    fun dismissClipboard() {
+        _clipboardUrl.value?.let { dismissedClips += it }
+        _clipboardUrl.value = null
+    }
+
+    /** "Paylaş → KONSEY" ile gelen metin */
+    fun onShared(text: String?) {
+        val url = Format.extractFirstUrl(text)
+        if (url == null) {
+            _message.tryEmit("Paylaşılan metinde bağlantı bulunamadı.")
+            return
+        }
+        _urlInput.value = url
+        startProbe(url)
+    }
+
+    fun startProbe(raw: String = _urlInput.value) {
+        val url = Format.extractFirstUrl(raw) ?: raw.trim()
+        if (!Format.isLikelyUrl(url)) {
+            _message.tryEmit("Geçerli bir bağlantı girin (https://…)")
+            return
+        }
+        if (url == _clipboardUrl.value) dismissClipboard()
+        _urlInput.value = url
+        probeJob?.cancel()
+        _probe.value = ProbeState.Loading(url)
+        probeJob = viewModelScope.launch {
+            try {
+                when (val r = YtDlp.probe(getApplication(), url)) {
+                    is ProbeResult.Single -> {
+                        _video.value = r.info
+                        _playlist.value = null
+                        prepareFor(r.info)
+                        _probe.value = ProbeState.Ready(url)
+                        _nav.emit(NavEvent.ToFormat)
+                    }
+                    is ProbeResult.Playlist -> {
+                        _playlist.value = r.info
+                        _video.value = null
+                        _selectedItems.value = r.info.entries.map { it.index }.toSet()
+                        _quality.value = defaultQuality()
+                        _probe.value = ProbeState.Ready(url)
+                        _nav.emit(NavEvent.ToPlaylist)
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                _probe.value = ProbeState.Error(url, YtDlp.cleanError(t))
+            }
+        }
+    }
+
+    fun cancelProbe() {
+        probeJob?.cancel()
+        _probe.value = ProbeState.Idle
+    }
+
+    private fun defaultQuality(): QualityChoice = when (_mode.value) {
+        QuickMode.AUDIO -> QualityChoice.Audio(Storage.settings.value.defaultAudioFormat)
+        QuickMode.THUMB -> QualityChoice.ThumbnailOnly
+        else -> QualityChoice.Video()
+    }
+
+    private fun prepareFor(info: VideoInfo) {
+        val s = Storage.settings.value
+        _quality.value = defaultQuality()
+        _extras.value = ExtrasForm(
+            clipEnabled = _mode.value == QuickMode.CLIP,
+            clipStart = "00:00",
+            clipEnd = info.duration?.let { Format.secondsToStamp(it) } ?: "end",
+            subLangs = s.subtitleLangs,
+            sponsorBlock = s.sponsorBlockRemove,
+        )
+    }
+
+    fun setQuality(q: QualityChoice) { _quality.value = q }
+    fun updateExtras(transform: (ExtrasForm) -> ExtrasForm) { _extras.update(transform) }
+
+    fun pickChapter(start: Double, end: Double) {
+        _extras.update {
+            it.copy(clipEnabled = true, clipStart = Format.secondsToStamp(start), clipEnd = Format.secondsToStamp(end))
+        }
+    }
+
+    fun toggleItem(index: Int) {
+        _selectedItems.update { if (index in it) it - index else it + index }
+    }
+
+    fun selectAll(all: Boolean) {
+        val pl = _playlist.value ?: return
+        _selectedItems.value = if (all) pl.entries.map { it.index }.toSet() else emptySet()
+    }
+
+    /** Kesit alanlarını doğrular; hata varsa mesaj döner */
+    fun clipError(): String? {
+        val f = _extras.value
+        if (!f.clipEnabled) return null
+        return (Format.clipFrom(f.clipStart, f.clipEnd.ifBlank { "end" }) as? ClipResult.Error)?.message
+    }
+
+    fun startDownload(skipExtras: Boolean = false) {
+        val info = _video.value ?: return
+        val f = if (skipExtras) ExtrasForm(subLangs = Storage.settings.value.subtitleLangs) else _extras.value
+        val clip = if (f.clipEnabled) {
+            when (val r = Format.clipFrom(f.clipStart, f.clipEnd.ifBlank { "end" })) {
+                is ClipResult.Ok -> r.clip
+                is ClipResult.Error -> {
+                    _message.tryEmit(r.message)
+                    return
+                }
+            }
+        } else null
+        DownloadQueue.enqueue(
+            context = getApplication(),
+            url = info.webpageUrl,
+            title = info.title,
+            thumbnail = info.thumbnail,
+            platform = info.platform,
+            quality = _quality.value,
+            extras = Extras(
+                clip = clip,
+                exactCut = f.exactCut,
+                downloadSubs = f.downloadSubs,
+                subLangs = f.subLangs,
+                autoSubs = Storage.settings.value.autoSubtitles,
+                embedSubs = false,
+                saveThumbnail = f.saveThumbnail,
+                sponsorBlock = f.sponsorBlock,
+            ),
+        )
+        finishFlow()
+    }
+
+    fun startPlaylistDownload() {
+        val pl = _playlist.value ?: return
+        val items = _selectedItems.value.sorted()
+        if (items.isEmpty()) {
+            _message.tryEmit("En az bir video seçin.")
+            return
+        }
+        DownloadQueue.enqueue(
+            context = getApplication(),
+            url = pl.webpageUrl,
+            title = pl.title,
+            thumbnail = "",
+            platform = Format.platformName(null, pl.webpageUrl),
+            quality = _quality.value,
+            extras = Extras(sponsorBlock = Storage.settings.value.sponsorBlockRemove),
+            playlistItems = items.joinToString(","),
+        )
+        finishFlow()
+    }
+
+    /** Geçmişten "yeniden indir" */
+    fun redownload(url: String) {
+        _urlInput.value = url
+        startProbe(url)
+    }
+
+    private fun finishFlow() {
+        _probe.value = ProbeState.Idle
+        _urlInput.value = ""
+        _nav.tryEmit(NavEvent.ToDownloads)
+    }
+
+    // ---------- Motor ----------
+
+    private val _engine = MutableStateFlow<String?>(null)
+    val engine: StateFlow<String?> = _engine.asStateFlow()
+
+    private val _updating = MutableStateFlow(false)
+    val updating: StateFlow<Boolean> = _updating.asStateFlow()
+
+    fun refreshEngineVersion() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _engine.value = YtDlp.version(getApplication())
+        }
+    }
+
+    fun updateEngine() {
+        if (_updating.value) return
+        _updating.value = true
+        viewModelScope.launch {
+            val msg = try {
+                YtDlp.update(getApplication())
+            } catch (t: Throwable) {
+                "Güncelleme başarısız: ${YtDlp.cleanError(t)}"
+            }
+            _updating.value = false
+            refreshEngineVersion()
+            _message.emit(msg)
+        }
+    }
+
+    fun toast(text: String) { _message.tryEmit(text) }
+}

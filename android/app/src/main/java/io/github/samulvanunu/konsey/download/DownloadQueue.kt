@@ -1,0 +1,79 @@
+package io.github.samulvanunu.konsey.download
+
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.ContextCompat
+import io.github.samulvanunu.konsey.core.DownloadJob
+import io.github.samulvanunu.konsey.core.Extras
+import io.github.samulvanunu.konsey.core.JobStatus
+import io.github.samulvanunu.konsey.core.QualityChoice
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import java.util.UUID
+
+/** Uygulama genelindeki indirme kuyruğu. Arayüz bu akışı izler, DownloadService sırayla işler. */
+object DownloadQueue {
+
+    private val _jobs = MutableStateFlow<List<DownloadJob>>(emptyList())
+    val jobs: StateFlow<List<DownloadJob>> = _jobs.asStateFlow()
+
+    fun enqueue(
+        context: Context,
+        url: String,
+        title: String,
+        thumbnail: String,
+        platform: String,
+        quality: QualityChoice,
+        extras: Extras,
+        playlistItems: String? = null,
+    ): DownloadJob {
+        val job = DownloadJob(
+            id = UUID.randomUUID().toString(),
+            url = url,
+            title = title,
+            thumbnail = thumbnail,
+            platform = platform,
+            quality = quality,
+            extras = extras,
+            playlistItems = playlistItems,
+        )
+        _jobs.update { it + job }
+        ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
+        return job
+    }
+
+    fun nextQueued(): DownloadJob? = _jobs.value.firstOrNull { it.status == JobStatus.QUEUED }
+
+    fun update(id: String, transform: (DownloadJob) -> DownloadJob) {
+        _jobs.update { list -> list.map { if (it.id == id) transform(it) else it } }
+    }
+
+    fun get(id: String): DownloadJob? = _jobs.value.firstOrNull { it.id == id }
+
+    fun cancel(id: String) {
+        val job = get(id) ?: return
+        when (job.status) {
+            JobStatus.QUEUED -> update(id) { it.copy(status = JobStatus.CANCELED) }
+            JobStatus.RUNNING, JobStatus.PROCESSING -> {
+                update(id) { it.copy(status = JobStatus.CANCELED) }
+                io.github.samulvanunu.konsey.core.YtDlp.cancel(id)
+            }
+            else -> Unit
+        }
+    }
+
+    fun retry(context: Context, id: String) {
+        val job = get(id) ?: return
+        update(id) { it.copy(status = JobStatus.QUEUED, percent = 0f, error = null, stage = "", speed = "", eta = "") }
+        ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
+    }
+
+    fun clearFinished() {
+        _jobs.update { list -> list.filter { it.status == JobStatus.QUEUED || it.status == JobStatus.RUNNING || it.status == JobStatus.PROCESSING } }
+    }
+
+    val activeCount: Int
+        get() = _jobs.value.count { it.status == JobStatus.QUEUED || it.status == JobStatus.RUNNING || it.status == JobStatus.PROCESSING }
+}
