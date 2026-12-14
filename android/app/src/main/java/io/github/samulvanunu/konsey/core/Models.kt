@@ -26,6 +26,8 @@ data class VideoInfo(
     val chapters: List<Chapter>,
     /** is_live / is_upcoming / was_live / not_live */
     val liveStatus: String = "not_live",
+    /** Canlı yayını doğrudan izlemek için HLS (m3u8) adresi */
+    val hlsUrl: String? = null,
 ) {
     val platform: String get() = Format.platformName(extractor, webpageUrl)
     val isLive: Boolean get() = liveStatus == "is_live" || liveStatus == "is_upcoming"
@@ -102,6 +104,7 @@ data class KonseySettings(
     val nightlyEngine: Boolean = true,
     val loggedInSites: Set<String> = emptySet(),
     val autoCheckAppUpdate: Boolean = true,
+    val liveNotifications: Boolean = true,
 )
 
 data class HistoryEntry(
@@ -173,4 +176,21 @@ object FilenameTemplates {
     )
 
     fun byId(id: String): Template = all.firstOrNull { it.id == id } ?: all.first()
+}
+
+/** "Canlı listem": izlenmek / takip edilmek üzere kaydedilen canlı yayınlar */
+data class LiveItem(
+    val id: String,
+    val url: String,
+    val title: String,
+    val channel: String,
+    val thumbnail: String,
+    /** is_live / is_upcoming / was_live / post_live / not_live */
+    val status: String,
+    val addedAt: Long,
+    val lastChecked: Long = 0L,
+) {
+    val isOn: Boolean get() = status == "is_live"
+    val isUpcoming: Boolean get() = status == "is_upcoming"
+    val isEnded: Boolean get() = !isOn && !isUpcoming
 }

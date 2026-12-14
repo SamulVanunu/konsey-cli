@@ -40,6 +40,7 @@ class PlayerUiState {
     var subtitlesOn by mutableStateOf(true)
     var index by mutableIntStateOf(0)
     var queue by mutableStateOf<List<MediaItem>>(emptyList())
+    var isLive by mutableStateOf(false)
 
     val isVertical: Boolean get() = videoWidth > 0 && videoHeight > videoWidth
     val aspect: Float get() = if (videoWidth > 0 && videoHeight > 0) videoWidth.toFloat() / videoHeight else 16f / 9f
@@ -64,6 +65,7 @@ class PlayerUiState {
         hasSubtitles = p.currentTracks.groups.any { it.type == C.TRACK_TYPE_TEXT }
         subtitlesOn = C.TRACK_TYPE_TEXT !in p.trackSelectionParameters.disabledTrackTypes
         index = p.currentMediaItemIndex
+        isLive = p.isCurrentMediaItemLive || PlayerQueue.isLive(item)
         queue = (0 until p.mediaItemCount).map { p.getMediaItemAt(it) }
         position = p.currentPosition
         duration = p.duration.coerceAtLeast(0L)

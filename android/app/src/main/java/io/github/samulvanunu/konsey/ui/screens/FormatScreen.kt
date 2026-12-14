@@ -138,7 +138,7 @@ fun FormatScreen(vm: MainViewModel, onBack: () -> Unit, onNext: () -> Unit) {
                         if (v.liveStatus == "is_upcoming")
                             "Yayın henüz başlamadı. KONSEY bekler ve yayın başlayınca kaydı kendiliğinden başlatır."
                         else
-                            "Canlı yayın şu andan itibaren kaydedilir. İndirmeler'den istediğin an \"Durdur ve kaydet\" diyebilirsin; o ana kadarki kısım telefona kaydedilir.",
+                            "İzle: yayını indirmeden oynatıcıda aç. Listeye ekle: yayın bitince (ya da başlayınca) bildirim al. Kaydet: şu andan itibaren telefona kaydet; İndirmeler'den istediğin an \"Durdur ve kaydet\" diyebilirsin.",
                         style = KType.bodyMuted.copy(lineHeight = 18.sp),
                     )
                 }
@@ -192,11 +192,27 @@ fun FormatScreen(vm: MainViewModel, onBack: () -> Unit, onNext: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (v.isLive) {
-                PrimaryButton(
-                    if (v.liveStatus == "is_upcoming") "BEKLE VE KAYDET" else "● KAYDI BAŞLAT",
-                    onClick = { vm.startLiveRecording() },
-                    modifier = Modifier.weight(1f),
-                )
+                val saved by vm.liveItems.collectAsStateWithLifecycle()
+                val inList = saved.any { it.id == v.id.ifBlank { v.webpageUrl } }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (v.liveStatus != "is_upcoming") {
+                            OutlineButton("İzle", onClick = { vm.watchLive() }, modifier = Modifier.weight(1f), icon = KIcons.Play, height = 48.dp)
+                        }
+                        OutlineButton(
+                            if (inList) "Listede ✓" else "Listeye ekle",
+                            onClick = { vm.saveLive() },
+                            modifier = Modifier.weight(1f),
+                            icon = if (inList) null else KIcons.Plus,
+                            height = 48.dp,
+                        )
+                    }
+                    PrimaryButton(
+                        if (v.liveStatus == "is_upcoming") "BEKLE VE KAYDET" else "● KAYDI BAŞLAT",
+                        onClick = { vm.startLiveRecording() },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             } else {
                 OutlineButton("Hemen indir", onClick = { vm.startDownload(skipExtras = true) }, modifier = Modifier.width(112.dp), height = 50.dp)
                 PrimaryButton("EKSTRALAR", onClick = onNext, modifier = Modifier.weight(1f), trailingIcon = KIcons.Next)

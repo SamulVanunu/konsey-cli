@@ -5,6 +5,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.samulvanunu.konsey.core.AppUpdater
 import io.github.samulvanunu.konsey.core.HistoryEntry
+import io.github.samulvanunu.konsey.core.LiveItem
+import io.github.samulvanunu.konsey.core.LiveWatch
 import io.github.samulvanunu.konsey.player.PlayerConnection
 import io.github.samulvanunu.konsey.player.PlayerQueue
 import io.github.samulvanunu.konsey.core.ClipResult
@@ -236,6 +238,71 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val f = _extras.value
         if (!f.clipEnabled) return null
         return (Format.clipFrom(f.clipStart, f.clipEnd.ifBlank { "end" }) as? ClipResult.Error)?.message
+    }
+
+    // ---------- Canlı yayın: izle / listeye kaydet ----------
+
+    val liveItems = LiveWatch.items
+
+    /** Canlı yayını indirmeden, doğrudan oynatıcıda izler */
+    fun watchLive() {
+        val info = _video.value ?: return
+        playLive(info)
+    }
+
+    private fun playLive(info: VideoInfo) {
+        val item = PlayerQueue.liveItem(info)
+        if (item == null) {
+            _message.tryEmit(
+                if (info.liveStatus == "is_upcoming") "Yayın henüz başlamadı. Listeye kaydedersen başlayınca haber veririm."
+                else "Bu yayın için izleme akışı bulunamadı."
+            )
+            return
+        }
+        PlayerConnection.play(getApplication(), listOf(item))
+        _probe.value = ProbeState.Idle
+        openPlayer()
+    }
+
+    fun saveLive() {
+        val info = _video.value ?: return
+        LiveWatch.add(info)
+        _message.tryEmit(
+            if (info.liveStatus == "is_upcoming") "Canlı listene eklendi. Yayın başlayınca ve bitince bildirim gelecek."
+            else "Canlı listene eklendi. Yayın bitince bildirim gelecek."
+        )
+    }
+
+    /** Listeden: güncel akış adresini alıp izlemeye başlar */
+    fun watchFromList(item: LiveItem) {
+        _message.tryEmit("Yayın açılıyor…")
+        viewModelScope.launch {
+            try {
+                val info = YtDlp.fetchSingle(getApplication(), item.url)
+                if (info.liveStatus == "is_live") playLive(info)
+                else {
+                    LiveWatch.add(info) // durumu güncelle
+                    _message.emit(if (info.liveStatus == "is_upcoming") "Yayın henüz başlamadı." else "Bu yayın sona ermiş.")
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                _message.emit(YtDlp.cleanError(t))
+            }
+        }
+    }
+
+    /** Listeden: kayıt / indirme akışını başlatır (bitmişse normal video olarak indirilir) */
+    fun downloadFromList(item: LiveItem) {
+        _urlInput.value = item.url
+        startProbe(item.url)
+    }
+
+    fun removeLive(item: LiveItem) = LiveWatch.remove(item.id)
+
+    fun refreshLive() {
+        if (LiveWatch.items.value.none { !it.isEnded }) return
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { LiveWatch.checkAll(getApplication()) }
     }
 
     /** Canlı yayını kaydetmeye başlar (şu andan itibaren; İndirmeler'den durdurulup kaydedilir) */

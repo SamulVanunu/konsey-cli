@@ -246,6 +246,11 @@ fun SettingsScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
             MonoLabel("DAVRANIŞ")
             Card(padding = 14.dp) {
                 Column {
+                    ToggleRow(
+                        "Canlı yayın bildirimleri", s.liveNotifications,
+                        { on -> Storage.updateSettings { it.copy(liveNotifications = on) } },
+                        subtitle = "Canlı listendeki yayın başlayınca / bitince",
+                    )
                     ToggleRow("Panodaki bağlantıyı algıla", s.clipboardAutoDetect, { on -> Storage.updateSettings { it.copy(clipboardAutoDetect = on) } })
                     ToggleRow("Otomatik altyazıları da indir", s.autoSubtitles, { on -> Storage.updateSettings { it.copy(autoSubtitles = on) } })
                     ToggleRow("Metadata göm", s.embedMetadata, { on -> Storage.updateSettings { it.copy(embedMetadata = on) } })
@@ -314,7 +319,7 @@ fun SettingsScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
                     ToggleRow(
                         "Güncellemeleri otomatik denetle", s.autoCheckAppUpdate,
                         { on -> Storage.updateSettings { it.copy(autoCheckAppUpdate = on) } },
-                        subtitle = "GitHub Releases'te yeni sürüm çıkınca ana ekranda haber verir",
+                        subtitle = "Yeni sürüm çıkınca bildirim gönderir ve ana ekranda haber verir",
                     )
                     ActionRow(
                         "Sürüm v${AppUpdater.currentVersion}",

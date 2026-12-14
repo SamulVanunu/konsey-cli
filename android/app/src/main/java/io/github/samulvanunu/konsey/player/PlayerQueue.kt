@@ -21,6 +21,36 @@ object PlayerQueue {
     private const val EXTRA_SUB_LANGS = "konsey.subLangs"
     const val EXTRA_ENTRY_ID = "konsey.entryId"
     const val EXTRA_FILE_NAME = "konsey.fileName"
+    const val EXTRA_LIVE = "konsey.live"
+
+    /** Canlı yayını doğrudan izlemek için (HLS akışı, hiçbir şey indirilmez) */
+    fun liveItem(info: io.github.samulvanunu.konsey.core.VideoInfo): MediaItem? {
+        val hls = info.hlsUrl ?: return null
+        val extras = Bundle().apply {
+            putBoolean(EXTRA_LIVE, true)
+            putString(EXTRA_FILE_NAME, info.title)
+        }
+        val uri = Uri.parse(hls)
+        return MediaItem.Builder()
+            .setMediaId(hls)
+            .setUri(uri)
+            .setMimeType(MimeTypes.APPLICATION_M3U8)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(info.title)
+                    .setArtist(listOf(info.uploader, "● CANLI").filter { it.isNotBlank() }.joinToString(" · "))
+                    .setArtworkUri(info.thumbnail.takeIf { it.isNotBlank() }?.let(Uri::parse))
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_VIDEO)
+                    .setExtras(extras)
+                    .build()
+            )
+            .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).setExtras(extras).build())
+            .build()
+    }
+
+    fun isLive(item: MediaItem?): Boolean =
+        item?.mediaMetadata?.extras?.getBoolean(EXTRA_LIVE) == true ||
+            item?.requestMetadata?.extras?.getBoolean(EXTRA_LIVE) == true
 
     /** Çalan öğenin dosya adı (paylaşımda gerçek adla görünsün diye) */
     fun fileName(item: MediaItem?): String =
@@ -97,10 +127,11 @@ object PlayerQueue {
         val subUris = extras?.getStringArrayList(EXTRA_SUB_URIS).orEmpty()
         val subLangs = extras?.getStringArrayList(EXTRA_SUB_LANGS).orEmpty()
         val subs = subUris.mapIndexed { i, u -> u to (subLangs.getOrNull(i) ?: "und") }
-        return item.buildUpon()
+        val b = item.buildUpon()
             .setUri(uri)
             .setSubtitleConfigurations(subtitleConfigs(subs))
-            .build()
+        if (extras?.getBoolean(EXTRA_LIVE) == true) b.setMimeType(MimeTypes.APPLICATION_M3U8)
+        return b.build()
     }
 
     fun isAudio(item: MediaItem?): Boolean =

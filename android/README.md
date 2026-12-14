@@ -19,7 +19,8 @@ KONSEY CLI'ın yerel Android uygulaması. Jetpack Compose ile yazıldı. İndirm
 | `--cookies-from-browser` | **Hesaplar**: Instagram, TikTok, Reddit, X, YouTube, Facebook için uygulama içi giriş (oturum çerezi cookies.txt'ye yazılır, şifre saklanmaz) |
 | — | **Oynatıcı**: KONSEY tarzı kontroller, tam ekran/yatay, çift dokun ±10 sn, kaydırarak ses/parlaklık/sarma, basılı tut 2x, hız, kaldığın yerden devam, altyazı (.srt) |
 | — | **Arka planda dinleme**: bildirim/kilit ekranı kontrolleri, kulaklık tuşları; **PiP** (küçük pencere); **mini oynatıcı**; sıra, karışık, tekrar |
-| — | **Canlı yayın**: YouTube canlı yayınlarını kaydet (durdur ve kaydet, süre sınırı, yaklaşan yayını bekle) |
+| — | **Canlı yayın**: indirmeden izle, **Canlı listem**'e ekle (yayın başlayınca / bitince bildirim), ya da kaydet (durdur ve kaydet, süre sınırı, yaklaşan yayını bekle) |
+| — | **Güncelleme bildirimi**: yeni sürüm çıkınca uygulama kapalıyken de bildirim |
 | — | **Uygulama ikonu**: Ayarlar'dan 5 ikon arasından seçim (Klasik, Monogram, Kurt, Terminal, Kırmızı V) |
 | — | **Kitaplık**: indirilen tüm video ve müzikler; filtre, sıralama, hepsini/karışık çal, sıraya ekle, sil |
 | — | **Uygulama güncellemesi**: GitHub Releases'teki yeni `mobile-v…` sürümünü bulur, cihaza uygun APK'yı indirip kurar |

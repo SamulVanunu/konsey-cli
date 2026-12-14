@@ -61,6 +61,7 @@ object Storage {
             nightlyEngine = p.getBoolean("nightlyEngine", d.nightlyEngine),
             loggedInSites = p.getStringSet("loggedInSites", emptySet())?.toSet() ?: emptySet(),
             autoCheckAppUpdate = p.getBoolean("autoCheckAppUpdate", d.autoCheckAppUpdate),
+            liveNotifications = p.getBoolean("liveNotifications", d.liveNotifications),
         )
     }
 
@@ -81,6 +82,7 @@ object Storage {
             .putBoolean("nightlyEngine", s.nightlyEngine)
             .putStringSet("loggedInSites", s.loggedInSites)
             .putBoolean("autoCheckAppUpdate", s.autoCheckAppUpdate)
+            .putBoolean("liveNotifications", s.liveNotifications)
             .apply()
         _settings.value = s
     }
@@ -248,7 +250,7 @@ object Storage {
 
     @Synchronized
     fun saveResumePosition(mediaId: String, positionMs: Long, durationMs: Long) {
-        if (mediaId.isBlank()) return
+        if (mediaId.isBlank() || mediaId.startsWith("http")) return // canlı akışlar için konum tutulmaz
         runCatching {
             val o = JSONObject(prefs().getString(RESUME_KEY, "{}") ?: "{}")
             // Başlarda ya da sona çok yakınsa kaydetme (bitti sayılır)

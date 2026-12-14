@@ -260,7 +260,7 @@ private fun VideoPlayer(vm: MainViewModel, player: Player, state: PlayerUiState,
                     )
                     Text(state.artist, style = KType.mono)
                 }
-                Row(
+                if (!state.isLive) Row(
                     Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -419,7 +419,7 @@ private fun VideoBox(
                             accY += drag.y
                             if (mode == 0) {
                                 if (abs(accX) > abs(accY)) {
-                                    mode = 1
+                                    mode = if (state.isLive) -1 else 1
                                     startPos = player.currentPosition
                                 } else {
                                     mode = if (startX < size.width / 2f) 2 else 3
@@ -586,17 +586,46 @@ private fun VideoBox(
                         ),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "${stamp(state.position)} / ${stamp(state.duration)}",
-                            style = KType.mono.copy(color = Color.White, fontSize = 12.sp),
-                            modifier = Modifier.weight(1f).padding(start = 8.dp),
-                        )
+                        if (state.isLive) {
+                            Text(
+                                "● CANLI",
+                                style = KType.mono.copy(color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                                modifier = Modifier
+                                    .padding(start = 8.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFFD32F2F))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                            Text(
+                                "Canlıya dön",
+                                style = KType.mono.copy(color = Color.White, fontSize = 12.sp),
+                                modifier = Modifier
+                                    .padding(start = 10.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(role = Role.Button) {
+                                        player.seekToDefaultPosition()
+                                        interaction++
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                            )
+                            Spacer(Modifier.weight(1f))
+                        } else {
+                            Text(
+                                "${stamp(state.position)} / ${stamp(state.duration)}",
+                                style = KType.mono.copy(color = Color.White, fontSize = 12.sp),
+                                modifier = Modifier.weight(1f).padding(start = 8.dp),
+                            )
+                        }
                         OverlayButton(if (fullscreen) KIcons.FullscreenExit else KIcons.Fullscreen, "Tam ekran") {
                             onToggleFullscreen()
                             interaction++
                         }
                     }
-                    SeekBar(player, state, onInteract = { interaction++ }, inactive = Color.White.copy(alpha = 0.28f))
+                    if (!state.isLive) {
+                        SeekBar(player, state, onInteract = { interaction++ }, inactive = Color.White.copy(alpha = 0.28f))
+                    } else {
+                        Spacer(Modifier.padding(bottom = 10.dp))
+                    }
                 }
             }
         }
