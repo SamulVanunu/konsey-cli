@@ -17,7 +17,9 @@ KONSEY CLI'ın yerel Android uygulaması. Jetpack Compose ile yazıldı. İndirm
 | `konsey history` | Geçmiş: arama, filtre, yeniden indir |
 | `konsey config` (7 tema, şablonlar, çerezler) | Ayarlar (arka plan ve kartlar seçilen temanın rengine bürünür) |
 | `--cookies-from-browser` | **Hesaplar**: Instagram, TikTok, Reddit, X, YouTube, Facebook için uygulama içi giriş (oturum çerezi cookies.txt'ye yazılır, şifre saklanmaz) |
-| — | **Oynatıcı**: indirilen video/sesler uygulama içinde açılır (İndirmeler, Geçmiş, Ana sayfa) |
+| — | **Oynatıcı**: KONSEY tarzı kontroller, tam ekran/yatay, çift dokun ±10 sn, kaydırarak ses/parlaklık/sarma, basılı tut 2x, hız, kaldığın yerden devam, altyazı (.srt) |
+| — | **Arka planda dinleme**: bildirim/kilit ekranı kontrolleri, kulaklık tuşları; **PiP** (küçük pencere); **mini oynatıcı**; sıra, karışık, tekrar |
+| — | **Kitaplık**: indirilen tüm video ve müzikler; filtre, sıralama, hepsini/karışık çal, sıraya ekle, sil |
 | — | **Uygulama güncellemesi**: GitHub Releases'teki yeni `mobile-v…` sürümünü bulur, cihaza uygun APK'yı indirip kurar |
 | `konsey --update` | Açılışta günde bir kez otomatik güncelleme (varsayılan: nightly kanalı) + Ayarlar → Güncelle |
 

@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.samulvanunu.konsey.core.AppUpdater
+import io.github.samulvanunu.konsey.core.HistoryEntry
+import io.github.samulvanunu.konsey.player.PlayerConnection
+import io.github.samulvanunu.konsey.player.PlayerQueue
 import io.github.samulvanunu.konsey.core.ClipResult
 import io.github.samulvanunu.konsey.core.Extras
 import io.github.samulvanunu.konsey.core.Format
@@ -52,9 +55,6 @@ sealed class NavEvent {
     data object ToDownloads : NavEvent()
     data object ToPlayer : NavEvent()
 }
-
-/** Oynatıcıda açılacak medya */
-data class PlayerItem(val title: String, val uri: android.net.Uri, val isAudio: Boolean, val thumbnail: String)
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -331,18 +331,61 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Oynatıcı ----------
 
-    private val _player = MutableStateFlow<PlayerItem?>(null)
-    val player: StateFlow<PlayerItem?> = _player.asStateFlow()
+    private fun openPlayer() { _nav.tryEmit(NavEvent.ToPlayer) }
 
-    fun play(title: String, files: List<String>, uris: List<String>, thumbnail: String) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val p = Storage.findPlayable(getApplication(), files, uris)
-            if (p == null) {
+    /** Tek bir indirmeyi çalar (İndirmeler / Geçmiş / Ana sayfa) */
+    fun play(title: String, files: List<String>, uris: List<String>, thumbnail: String, platform: String = "") {
+        viewModelScope.launch {
+            val item = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                PlayerQueue.itemFor(getApplication(), 0L, title, platform, files, uris, thumbnail)
+            }
+            if (item == null) {
                 _message.emit("Oynatılabilir dosya bulunamadı (silinmiş ya da taşınmış olabilir).")
             } else {
-                _player.value = PlayerItem(title, p.uri, p.isAudio, thumbnail)
-                _nav.emit(NavEvent.ToPlayer)
+                PlayerConnection.play(getApplication(), listOf(item))
+                openPlayer()
             }
+        }
+    }
+
+    fun playEntry(entry: HistoryEntry) = play(entry.title, entry.files, entry.uris, entry.thumbnail, entry.platform)
+
+    /** Kitaplık: listeyi sıra olarak kurup [start] kaydından başlatır */
+    fun playAll(entries: List<HistoryEntry>, start: HistoryEntry? = null, shuffle: Boolean = false) {
+        if (entries.isEmpty()) return
+        viewModelScope.launch {
+            val pairs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                entries.mapNotNull { e -> PlayerQueue.itemFor(getApplication(), e)?.let { e.id to it } }
+            }
+            if (pairs.isEmpty()) {
+                _message.emit("Oynatılabilir dosya bulunamadı.")
+                return@launch
+            }
+            val startIndex = if (shuffle || start == null) {
+                if (shuffle) pairs.indices.random() else 0
+            } else pairs.indexOfFirst { it.first == start.id }.coerceAtLeast(0)
+            PlayerConnection.play(getApplication(), pairs.map { it.second }, startIndex, shuffle)
+            openPlayer()
+        }
+    }
+
+    fun enqueue(entry: HistoryEntry) {
+        viewModelScope.launch {
+            val item = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                PlayerQueue.itemFor(getApplication(), entry)
+            }
+            if (item == null) _message.emit("Oynatılabilir dosya bulunamadı.")
+            else {
+                PlayerConnection.enqueue(getApplication(), item)
+                _message.emit("Sıraya eklendi: ${entry.title}")
+            }
+        }
+    }
+
+    fun deleteEntry(entry: HistoryEntry) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val n = Storage.deleteEntryFiles(getApplication(), entry)
+            _message.emit(if (n > 0) "Silindi: ${entry.title}" else "Kayıt kaldırıldı (dosya bulunamadı).")
         }
     }
 

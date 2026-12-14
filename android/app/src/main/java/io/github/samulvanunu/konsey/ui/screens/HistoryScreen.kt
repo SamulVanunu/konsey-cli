@@ -120,7 +120,7 @@ fun HistoryScreen(vm: MainViewModel) {
                 groups.forEach { (day, entries) ->
                     item(key = "h_$day") { MonoLabel(day, modifier = Modifier.padding(top = 6.dp)) }
                     items(entries, key = { it.id }) { h ->
-                        HistoryRow(h, onPlay = { vm.play(h.title, h.files, h.uris, h.thumbnail) }) { vm.redownload(h.url) }
+                        HistoryRow(h, onPlay = { vm.playEntry(h) }) { vm.redownload(h.url) }
                     }
                 }
             }

@@ -408,6 +408,7 @@ fun TopBar(title: String, onBack: () -> Unit, trailing: (@Composable () -> Unit)
 enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     HOME("home", "Ana sayfa", KIcons.Home),
     DOWNLOADS("downloads", "İndirmeler", KIcons.Download),
+    LIBRARY("library", "Kitaplık", KIcons.Library),
     HISTORY("history", "Geçmiş", KIcons.Clock),
     SETTINGS("settings", "Ayarlar", KIcons.Sliders),
 }
@@ -422,7 +423,7 @@ fun BottomBar(current: Tab, onSelect: (Tab) -> Unit, badge: Int = 0) {
                 .fillMaxWidth()
                 .background(c.bar)
                 .navigationBarsPadding()
-                .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 10.dp),
+                .padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 10.dp),
         ) {
             Tab.entries.forEach { t ->
                 val selected = t == current

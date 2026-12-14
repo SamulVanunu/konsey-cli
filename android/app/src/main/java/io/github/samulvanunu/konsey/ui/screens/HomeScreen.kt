@@ -230,7 +230,7 @@ fun HomeScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
                             meta = "${h.platform} · ${h.detail}",
                             thumbnail = h.thumbnail.ifBlank { null },
                             fallbackIcon = if (h.kind == "audio") KIcons.Music else KIcons.Video,
-                            onClick = if (h.ok && h.files.isNotEmpty()) ({ vm.play(h.title, h.files, h.uris, h.thumbnail) }) else null,
+                            onClick = if (h.ok && h.files.isNotEmpty()) ({ vm.playEntry(h) }) else null,
                             trailing = {
                                 Text(if (h.ok) "[OK]" else "[HATA]", style = KType.mono.copy(color = if (h.ok) c.success else c.error))
                             },
