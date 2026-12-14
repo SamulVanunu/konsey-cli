@@ -116,7 +116,7 @@ fun PlaylistScreen(vm: MainViewModel, onBack: () -> Unit) {
                         .height(54.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (on) c.accentSoft else c.surface)
-                        .border(1.dp, if (on) c.accent else Color(0xFF23262D), RoundedCornerShape(12.dp))
+                        .border(1.dp, if (on) c.accent else c.surface2, RoundedCornerShape(12.dp))
                         .toggleable(on, role = Role.Checkbox) { vm.toggleItem(e.index) }
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,

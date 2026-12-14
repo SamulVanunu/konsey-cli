@@ -17,6 +17,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -36,6 +40,7 @@ import io.github.samulvanunu.konsey.ui.screens.FormatScreen
 import io.github.samulvanunu.konsey.ui.screens.HistoryScreen
 import io.github.samulvanunu.konsey.ui.screens.HomeScreen
 import io.github.samulvanunu.konsey.ui.screens.LoginScreen
+import io.github.samulvanunu.konsey.ui.screens.PlayerScreen
 import io.github.samulvanunu.konsey.ui.screens.PlaylistScreen
 import io.github.samulvanunu.konsey.ui.screens.SettingsScreen
 import io.github.samulvanunu.konsey.ui.theme.K
@@ -47,6 +52,7 @@ object Routes {
     const val EXTRAS = "extras"
     const val PLAYLIST = "playlist"
     const val LOGIN = "login/{site}"
+    const val PLAYER = "player"
     fun login(site: String) = "login/$site"
 }
 
@@ -76,6 +82,7 @@ fun KonseyNav(vm: MainViewModel, openDownloads: MutableStateFlow<Boolean>) {
                     NavEvent.ToFormat -> nav.navigate(Routes.FORMAT) { launchSingleTop = true }
                     NavEvent.ToPlaylist -> nav.navigate(Routes.PLAYLIST) { launchSingleTop = true }
                     NavEvent.ToDownloads -> nav.goTab(Tab.DOWNLOADS)
+                    NavEvent.ToPlayer -> nav.navigate(Routes.PLAYER) { launchSingleTop = true }
                 }
             }
         }
@@ -87,10 +94,21 @@ fun KonseyNav(vm: MainViewModel, openDownloads: MutableStateFlow<Boolean>) {
             }
         }
 
+        val palette = K.c
         Box(
             Modifier
                 .fillMaxSize()
-                .background(K.c.bg)
+                .background(palette.bg)
+                .drawBehind {
+                    // Temanın renginde, ekranın üstünden yayılan yumuşak ışıltı
+                    drawRect(
+                        Brush.radialGradient(
+                            colors = listOf(palette.glow, Color.Transparent),
+                            center = Offset(size.width * 0.15f, 0f),
+                            radius = size.width * 1.1f,
+                        )
+                    )
+                }
         ) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Box(Modifier.weight(1f).imePadding()) {
@@ -108,6 +126,7 @@ fun KonseyNav(vm: MainViewModel, openDownloads: MutableStateFlow<Boolean>) {
                         }
                         composable(Routes.EXTRAS) { ExtrasScreen(vm, onBack = { nav.popBackStack() }) }
                         composable(Routes.PLAYLIST) { PlaylistScreen(vm, onBack = { nav.popBackStack() }) }
+                        composable(Routes.PLAYER) { PlayerScreen(vm, onBack = { nav.popBackStack() }) }
                         composable(Routes.LOGIN) { entry ->
                             LoginScreen(vm, entry.arguments?.getString("site").orEmpty(), onBack = { nav.popBackStack() })
                         }

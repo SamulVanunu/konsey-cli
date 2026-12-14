@@ -103,11 +103,13 @@ class DownloadService : Service() {
                 return
             }
             DownloadQueue.update(id) { it.copy(status = JobStatus.PROCESSING, stage = "Dosyalar kaydediliyor…", percent = 100f) }
-            val files = Storage.exportJobFiles(this, dir)
-            if (files.isEmpty()) error("İndirme tamamlandı ama dosya bulunamadı.")
+            val exported = Storage.exportJobFiles(this, dir)
+            if (exported.isEmpty()) error("İndirme tamamlandı ama dosya bulunamadı.")
+            val files = exported.map { it.first }
+            val uris = exported.map { it.second }
 
-            DownloadQueue.update(id) { it.copy(status = JobStatus.DONE, files = files, stage = "", speed = "", eta = "") }
-            record(id, ok = true, error = null, files = files)
+            DownloadQueue.update(id) { it.copy(status = JobStatus.DONE, files = files, uris = uris, stage = "", speed = "", eta = "") }
+            record(id, ok = true, error = null, files = files, uris = uris)
             doneNotification(job.title, "[OK] ${files.size} dosya kaydedildi", ok = true)
         } catch (t: Throwable) {
             dir.deleteRecursively()
@@ -119,7 +121,7 @@ class DownloadService : Service() {
         }
     }
 
-    private fun record(id: String, ok: Boolean, error: String?, files: List<String>) {
+    private fun record(id: String, ok: Boolean, error: String?, files: List<String>, uris: List<String> = emptyList()) {
         val j = DownloadQueue.get(id) ?: return
         Storage.appendHistory(
             HistoryEntry(
@@ -138,6 +140,8 @@ class DownloadService : Service() {
                 error = error,
                 timestamp = System.currentTimeMillis(),
                 files = files,
+                uris = uris,
+                thumbnail = j.thumbnail,
             )
         )
     }

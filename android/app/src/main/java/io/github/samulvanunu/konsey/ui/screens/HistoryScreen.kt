@@ -119,7 +119,9 @@ fun HistoryScreen(vm: MainViewModel) {
             ) {
                 groups.forEach { (day, entries) ->
                     item(key = "h_$day") { MonoLabel(day, modifier = Modifier.padding(top = 6.dp)) }
-                    items(entries, key = { it.id }) { h -> HistoryRow(h) { vm.redownload(h.url) } }
+                    items(entries, key = { it.id }) { h ->
+                        HistoryRow(h, onPlay = { vm.play(h.title, h.files, h.uris, h.thumbnail) }) { vm.redownload(h.url) }
+                    }
                 }
             }
         }
@@ -144,14 +146,15 @@ fun HistoryScreen(vm: MainViewModel) {
 }
 
 @Composable
-private fun HistoryRow(h: HistoryEntry, onRedownload: () -> Unit) {
+private fun HistoryRow(h: HistoryEntry, onPlay: () -> Unit, onRedownload: () -> Unit) {
     val c = K.c
     MediaRow(
         title = h.title,
         meta = if (h.ok) "${h.platform} · ${h.detail}" else "[HATA] ${h.error ?: ""}",
         metaColor = if (h.ok) c.muted else c.error,
-        thumbnail = null,
+        thumbnail = h.thumbnail.ifBlank { null },
         fallbackIcon = if (h.kind == "audio") KIcons.Music else KIcons.Video,
+        onClick = if (h.ok && h.files.isNotEmpty()) onPlay else null,
         trailing = {
             SquareIconButton(
                 KIcons.Retry, "Yeniden indir", onClick = onRedownload,

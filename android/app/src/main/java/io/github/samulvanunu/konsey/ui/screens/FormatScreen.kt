@@ -129,7 +129,7 @@ fun FormatScreen(vm: MainViewModel, onBack: () -> Unit, onNext: () -> Unit) {
                             .height(56.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(if (sel) c.accentSoft else c.surface)
-                            .border(1.dp, if (sel) c.accent else Color(0xFF23262D), RoundedCornerShape(12.dp))
+                            .border(1.dp, if (sel) c.accent else c.surface2, RoundedCornerShape(12.dp))
                             .selectable(sel, role = Role.RadioButton) { vm.setQuality(q) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,

@@ -3,6 +3,7 @@ package io.github.samulvanunu.konsey.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.samulvanunu.konsey.core.AppUpdater
 import io.github.samulvanunu.konsey.core.ClipResult
 import io.github.samulvanunu.konsey.core.Extras
 import io.github.samulvanunu.konsey.core.Format
@@ -49,7 +50,11 @@ sealed class NavEvent {
     data object ToFormat : NavEvent()
     data object ToPlaylist : NavEvent()
     data object ToDownloads : NavEvent()
+    data object ToPlayer : NavEvent()
 }
+
+/** Oynatıcıda açılacak medya */
+data class PlayerItem(val title: String, val uri: android.net.Uri, val isAudio: Boolean, val thumbnail: String)
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -294,6 +299,51 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _probe.value = ProbeState.Idle
         _urlInput.value = ""
         _nav.tryEmit(NavEvent.ToDownloads)
+    }
+
+    // ---------- Uygulama güncellemesi ----------
+
+    val appUpdate = AppUpdater.state
+
+    init {
+        viewModelScope.launch { AppUpdater.autoCheck(getApplication()) }
+    }
+
+    fun checkAppUpdate() {
+        viewModelScope.launch {
+            when (val r = AppUpdater.check(getApplication(), manual = true)) {
+                AppUpdater.State.UpToDate -> _message.emit("KONSEY güncel (v${AppUpdater.currentVersion}).")
+                is AppUpdater.State.Error -> _message.emit(r.message)
+                else -> Unit
+            }
+        }
+    }
+
+    fun downloadAppUpdate(release: AppUpdater.Release) {
+        viewModelScope.launch { AppUpdater.download(getApplication(), release) }
+    }
+
+    fun installAppUpdate(file: java.io.File) {
+        if (!AppUpdater.install(getApplication(), file)) {
+            _message.tryEmit("KONSEY'e \"bilinmeyen uygulamaları yükleme\" izni verip tekrar KUR'a basın.")
+        }
+    }
+
+    // ---------- Oynatıcı ----------
+
+    private val _player = MutableStateFlow<PlayerItem?>(null)
+    val player: StateFlow<PlayerItem?> = _player.asStateFlow()
+
+    fun play(title: String, files: List<String>, uris: List<String>, thumbnail: String) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val p = Storage.findPlayable(getApplication(), files, uris)
+            if (p == null) {
+                _message.emit("Oynatılabilir dosya bulunamadı (silinmiş ya da taşınmış olabilir).")
+            } else {
+                _player.value = PlayerItem(title, p.uri, p.isAudio, thumbnail)
+                _nav.emit(NavEvent.ToPlayer)
+            }
+        }
     }
 
     // ---------- Motor ----------
