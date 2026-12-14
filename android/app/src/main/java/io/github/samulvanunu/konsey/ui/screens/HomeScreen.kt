@@ -108,6 +108,8 @@ fun HomeScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
                 .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
+            UpdateCard(vm)
+
             // Bağlantı çekiliyor / hata / pano kartı
             when (val p = probe) {
                 is ProbeState.Loading -> StatusCard(
@@ -226,8 +228,9 @@ fun HomeScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
                         MediaRow(
                             title = h.title,
                             meta = "${h.platform} · ${h.detail}",
-                            thumbnail = null,
+                            thumbnail = h.thumbnail.ifBlank { null },
                             fallbackIcon = if (h.kind == "audio") KIcons.Music else KIcons.Video,
+                            onClick = if (h.ok && h.files.isNotEmpty()) ({ vm.play(h.title, h.files, h.uris, h.thumbnail) }) else null,
                             trailing = {
                                 Text(if (h.ok) "[OK]" else "[HATA]", style = KType.mono.copy(color = if (h.ok) c.success else c.error))
                             },
@@ -284,7 +287,7 @@ private fun ModeTile(label: String, icon: ImageVector, selected: Boolean, modifi
             .height(64.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) c.accentSoft else c.surface)
-            .border(1.dp, if (selected) c.accent else Color(0xFF23262D), RoundedCornerShape(12.dp))
+            .border(1.dp, if (selected) c.accent else c.surface2, RoundedCornerShape(12.dp))
             .clickable(role = Role.RadioButton, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,

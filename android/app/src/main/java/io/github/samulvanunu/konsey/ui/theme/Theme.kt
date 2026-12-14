@@ -45,6 +45,8 @@ data class KonseyPalette(
     val onAccent: Color get() = if (accent.luminance() > 0.45f) Color(0xFF0A0A0C) else Color.White
     val accentSoft: Color get() = lerp(bg, accent, 0.14f)
     val chipBg: Color get() = lerp(bg, accent, 0.22f)
+    /** Ekranın üstündeki yumuşak ışıltı */
+    val glow: Color get() = accent.copy(alpha = if (id == "mono") 0.06f else 0.16f)
 }
 
 object Palettes {
@@ -53,14 +55,30 @@ object Palettes {
         swatchA = Color(0xFFC2C7D0), swatchB = Color(0xFF9E1010),
         accent = Color(0xFF9E1010), accentText = Color(0xFFE04848),
     )
+    /**
+     * Arka plan uyumu: zemin, kartlar, çizgiler temanın rengine hafifçe bürünür.
+     * Oranlar düşük tutuldu; yazı kontrastı (4.5:1) korunur.
+     */
+    private fun tinted(id: String, label: String, a: Color, b: Color, accent: Color, accentText: Color, tint: Color = a) =
+        KonseyPalette(
+            id = id, label = label, swatchA = a, swatchB = b, accent = accent, accentText = accentText,
+            bg = lerp(Color(0xFF09090B), tint, 0.055f),
+            bar = lerp(Color(0xFF0C0D10), tint, 0.07f),
+            field = lerp(Color(0xFF101216), tint, 0.07f),
+            surface = lerp(Color(0xFF15171C), tint, 0.09f),
+            surface2 = lerp(Color(0xFF21242B), tint, 0.12f),
+            border = lerp(Color(0xFF2A2E36), tint, 0.16f),
+            divider = lerp(Color(0xFF1C1F25), tint, 0.11f),
+        )
+
     val all = listOf(
         konsey,
-        KonseyPalette("cyberpunk", "Cyberpunk", Color(0xFFFF2A85), Color(0xFF00F0FF), accent = Color(0xFFFF2A85), accentText = Color(0xFFFF5CA3)),
-        KonseyPalette("emerald", "Emerald", Color(0xFF10B981), Color(0xFF38BDF8), accent = Color(0xFF0E9F6E), accentText = Color(0xFF34D399)),
-        KonseyPalette("dracula", "Dracula", Color(0xFFBD93F9), Color(0xFF8BE9FD), accent = Color(0xFF8A5CD6), accentText = Color(0xFFBD93F9)),
-        KonseyPalette("sunset", "Sunset", Color(0xFFFF7B54), Color(0xFFFFB26B), accent = Color(0xFFD9542E), accentText = Color(0xFFFF8F6B)),
-        KonseyPalette("ocean", "Ocean", Color(0xFF3B82F6), Color(0xFF22D3EE), accent = Color(0xFF2563EB), accentText = Color(0xFF60A5FA)),
-        KonseyPalette("mono", "Mono", Color(0xFFF5F5F5), Color(0xFF8C8C8C), accent = Color(0xFFE8E8E8), accentText = Color(0xFFF5F5F5)),
+        tinted("cyberpunk", "Cyberpunk", Color(0xFFFF2A85), Color(0xFF00F0FF), Color(0xFFFF2A85), Color(0xFFFF5CA3), tint = Color(0xFF6A2BFF)),
+        tinted("emerald", "Emerald", Color(0xFF10B981), Color(0xFF38BDF8), Color(0xFF0E9F6E), Color(0xFF34D399)),
+        tinted("dracula", "Dracula", Color(0xFFBD93F9), Color(0xFF8BE9FD), Color(0xFF8A5CD6), Color(0xFFBD93F9)),
+        tinted("sunset", "Sunset", Color(0xFFFF7B54), Color(0xFFFFB26B), Color(0xFFD9542E), Color(0xFFFF8F6B)),
+        tinted("ocean", "Ocean", Color(0xFF3B82F6), Color(0xFF22D3EE), Color(0xFF2563EB), Color(0xFF60A5FA)),
+        tinted("mono", "Mono", Color(0xFFF5F5F5), Color(0xFF8C8C8C), Color(0xFFE8E8E8), Color(0xFFF5F5F5), tint = Color(0xFF808080)),
     )
 
     fun byId(id: String) = all.firstOrNull { it.id == id } ?: konsey

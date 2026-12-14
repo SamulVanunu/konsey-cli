@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.samulvanunu.konsey.BuildConfig
+import io.github.samulvanunu.konsey.core.AppUpdater
 import io.github.samulvanunu.konsey.core.FilenameTemplates
 import io.github.samulvanunu.konsey.core.Storage
 import io.github.samulvanunu.konsey.ui.MainViewModel
@@ -97,7 +98,7 @@ fun SettingsScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
                                 .height(68.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(c.surface)
-                                .border(if (sel) 2.dp else 1.dp, if (sel) c.accentText else Color(0xFF23262D), RoundedCornerShape(12.dp))
+                                .border(if (sel) 2.dp else 1.dp, if (sel) c.accentText else c.surface2, RoundedCornerShape(12.dp))
                                 .selectable(sel, role = Role.RadioButton) { Storage.updateSettings { it.copy(theme = p.id) } },
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
@@ -233,7 +234,7 @@ fun SettingsScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
         }
 
         // Motor
-        Card(border = BorderStroke(1.dp, Color(0xFF23262D))) {
+        Card(border = BorderStroke(1.dp, c.surface2)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("MOTOR SÜRÜMÜ", style = KType.section)
@@ -256,6 +257,32 @@ fun SettingsScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
                     Text(if (updating) "Güncelleniyor" else "Güncelle", style = KType.body)
                 }
             }
+        }
+
+        // Uygulama güncellemesi
+        val appUpdate by vm.appUpdate.collectAsStateWithLifecycle()
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            MonoLabel("UYGULAMA")
+            Card(padding = 14.dp) {
+                Column {
+                    ToggleRow(
+                        "Güncellemeleri otomatik denetle", s.autoCheckAppUpdate,
+                        { on -> Storage.updateSettings { it.copy(autoCheckAppUpdate = on) } },
+                        subtitle = "GitHub Releases'te yeni sürüm çıkınca ana ekranda haber verir",
+                    )
+                    ActionRow(
+                        "Sürüm v${AppUpdater.currentVersion}",
+                        when (appUpdate) {
+                            AppUpdater.State.Checking -> "Denetleniyor…"
+                            is AppUpdater.State.Available -> "Yeni sürüm var"
+                            is AppUpdater.State.Downloading -> "İndiriliyor…"
+                            else -> "Şimdi denetle"
+                        },
+                        showDivider = false,
+                    ) { vm.checkAppUpdate() }
+                }
+            }
+            UpdateCard(vm)
         }
 
         // Hakkında

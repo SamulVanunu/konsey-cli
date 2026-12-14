@@ -40,7 +40,7 @@ object Storage {
 
     // ---------- Ayarlar ----------
 
-    private fun prefs() = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    internal fun prefs() = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private fun loadSettings(): KonseySettings {
         val p = prefs()
@@ -60,6 +60,7 @@ object Storage {
             autoUpdateEngine = p.getBoolean("autoUpdateEngine", d.autoUpdateEngine),
             nightlyEngine = p.getBoolean("nightlyEngine", d.nightlyEngine),
             loggedInSites = p.getStringSet("loggedInSites", emptySet())?.toSet() ?: emptySet(),
+            autoCheckAppUpdate = p.getBoolean("autoCheckAppUpdate", d.autoCheckAppUpdate),
         )
     }
 
@@ -79,6 +80,7 @@ object Storage {
             .putBoolean("autoUpdateEngine", s.autoUpdateEngine)
             .putBoolean("nightlyEngine", s.nightlyEngine)
             .putStringSet("loggedInSites", s.loggedInSites)
+            .putBoolean("autoCheckAppUpdate", s.autoCheckAppUpdate)
             .apply()
         _settings.value = s
     }
@@ -199,6 +201,8 @@ object Storage {
                 error = if (o.isNull("error")) null else o.optString("error"),
                 timestamp = o.optLong("timestamp"),
                 files = if (files == null) emptyList() else (0 until files.length()).map { files.optString(it) },
+                uris = o.optJSONArray("uris")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(),
+                thumbnail = o.optString("thumbnail", ""),
             )
         }
     }.getOrDefault(emptyList())
@@ -231,6 +235,8 @@ object Storage {
                     .put("error", h.error ?: JSONObject.NULL)
                     .put("timestamp", h.timestamp)
                     .put("files", JSONArray(h.files))
+                    .put("uris", JSONArray(h.uris))
+                    .put("thumbnail", h.thumbnail)
             )
         }
         runCatching { historyFile().writeText(arr.toString()) }
@@ -245,11 +251,11 @@ object Storage {
     /**
      * yt-dlp önce uygulamanın kendi önbellek klasörüne indirir (yarım dosyalar görünmesin diye),
      * sonra bitmiş dosyalar Download/KONSEY (ses ise Music/KONSEY) altına kopyalanır.
-     * Döndürülen değer: kullanıcıya gösterilecek göreli yollar.
+     * Döndürülen değer: (kullanıcıya gösterilecek göreli yol, oynatıcı için içerik adresi) çiftleri.
      */
-    fun exportJobFiles(context: Context, srcDir: File): List<String> {
+    fun exportJobFiles(context: Context, srcDir: File): List<Pair<String, String>> {
         val settings = _settings.value
-        val result = mutableListOf<String>()
+        val result = mutableListOf<Pair<String, String>>()
         srcDir.walkTopDown()
             .filter { it.isFile }
             .filterNot { it.name.endsWith(".part") || it.name.endsWith(".ytdl") || it.name.endsWith(".temp") }
@@ -258,9 +264,8 @@ object Storage {
                 val isAudio = file.extension.lowercase() in audioExt
                 val base = if (isAudio && settings.audioToMusic) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_DOWNLOADS
                 val relDir = listOf(base, FOLDER, rel).filter { it.isNotEmpty() }.joinToString("/")
-                if (copyToPublic(context, file, relDir, isAudio)) {
-                    result += "$relDir/${file.name}"
-                }
+                val uri = copyToPublic(context, file, relDir, isAudio)
+                if (uri != null) result += "$relDir/${file.name}" to uri
             }
         srcDir.deleteRecursively()
         return result
@@ -283,7 +288,7 @@ object Storage {
         else -> "application/octet-stream"
     }
 
-    private fun copyToPublic(context: Context, file: File, relDir: String, isAudio: Boolean): Boolean = runCatching {
+    private fun copyToPublic(context: Context, file: File, relDir: String, isAudio: Boolean): String? = runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val collection = if (isAudio && relDir.startsWith(Environment.DIRECTORY_MUSIC)) {
                 MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -297,19 +302,55 @@ object Storage {
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val resolver = context.contentResolver
-            val uri = resolver.insert(collection, values) ?: return@runCatching false
+            val uri = resolver.insert(collection, values) ?: return@runCatching null
             resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
             values.clear()
             values.put(MediaStore.MediaColumns.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
-            true
+            uri.toString()
         } else {
             @Suppress("DEPRECATION")
             val dir = File(Environment.getExternalStorageDirectory(), relDir).apply { mkdirs() }
             val target = File(dir, file.name)
             file.copyTo(target, overwrite = true)
             MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), null, null)
-            true
+            Uri.fromFile(target).toString()
         }
-    }.getOrDefault(false)
+    }.getOrNull()
+
+    // ---------- Oynatıcı ----------
+
+    private val playableExt = setOf("mp4", "webm", "mkv", "mov", "m4v", "mp3", "m4a", "opus", "ogg", "wav", "flac", "aac")
+
+    data class Playable(val uri: Uri, val name: String, val isAudio: Boolean)
+
+    /** İndirilen dosyalar arasından oynatılabilir ilkini bulur (eski kayıtlar için MediaStore'da arar) */
+    fun findPlayable(context: Context, files: List<String>, uris: List<String>): Playable? {
+        files.forEachIndexed { i, rel ->
+            val name = rel.substringAfterLast('/')
+            val ext = name.substringAfterLast('.', "").lowercase()
+            if (ext !in playableExt) return@forEachIndexed
+            val uri = uris.getOrNull(i)?.takeIf { it.isNotBlank() }?.let(Uri::parse) ?: resolveRelative(context, rel)
+            if (uri != null) return Playable(uri, name, ext in audioExt)
+        }
+        return null
+    }
+
+    private fun resolveRelative(context: Context, rel: String): Uri? = runCatching {
+        val dir = rel.substringBeforeLast('/') + "/"
+        val name = rel.substringAfterLast('/')
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            context.contentResolver.query(
+                collection,
+                arrayOf(MediaStore.MediaColumns._ID),
+                "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.DISPLAY_NAME}=?",
+                arrayOf(dir, name),
+                null,
+            )?.use { c -> if (c.moveToFirst()) android.content.ContentUris.withAppendedId(collection, c.getLong(0)) else null }
+        } else {
+            @Suppress("DEPRECATION")
+            File(Environment.getExternalStorageDirectory(), rel).takeIf { it.exists() }?.let { Uri.fromFile(it) }
+        }
+    }.getOrNull()
 }

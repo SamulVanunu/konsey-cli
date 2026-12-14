@@ -95,6 +95,7 @@ data class KonseySettings(
     val autoUpdateEngine: Boolean = true,
     val nightlyEngine: Boolean = true,
     val loggedInSites: Set<String> = emptySet(),
+    val autoCheckAppUpdate: Boolean = true,
 )
 
 data class HistoryEntry(
@@ -108,6 +109,9 @@ data class HistoryEntry(
     val error: String?,
     val timestamp: Long,
     val files: List<String>,
+    /** files ile aynı sırada, oynatıcının açtığı içerik adresleri (content://…) */
+    val uris: List<String> = emptyList(),
+    val thumbnail: String = "",
 )
 
 enum class JobStatus { QUEUED, RUNNING, PROCESSING, DONE, FAILED, CANCELED }
@@ -128,6 +132,7 @@ data class DownloadJob(
     val stage: String = "",
     val error: String? = null,
     val files: List<String> = emptyList(),
+    val uris: List<String> = emptyList(),
 ) {
     val detail: String
         get() = buildList {

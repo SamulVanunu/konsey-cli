@@ -146,7 +146,7 @@ fun SquareIconButton(
     modifier: Modifier = Modifier,
     size: Dp = 44.dp,
     background: Color = K.c.surface,
-    borderColor: Color? = Color(0xFF23262D),
+    borderColor: Color? = K.c.surface2,
     tint: Color = K.c.text,
 ) {
     Box(
@@ -231,7 +231,7 @@ fun RadioRow(
             .height(48.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) c.accentSoft else c.surface)
-            .border(1.dp, if (selected) c.accent else Color(0xFF23262D), RoundedCornerShape(12.dp))
+            .border(1.dp, if (selected) c.accent else c.surface2, RoundedCornerShape(12.dp))
             .selectable(selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
