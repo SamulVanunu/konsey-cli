@@ -156,6 +156,36 @@ private fun ActiveJobCard(job: DownloadJob) {
                     )
                 }
             }
+            if (job.isLive) {
+                if (!queued) {
+                    KProgressBar(0f, indeterminate = true)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("● CANLI KAYIT", style = KType.mono.copy(color = c.error, fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+                        Text(listOf(job.liveElapsed, job.liveSize).filter { it.isNotBlank() }.joinToString("  ·  "), style = KType.mono.copy(color = c.bright))
+                    }
+                    if (job.extras.liveLimitMin > 0) {
+                        Text("Süre sınırı: ${job.extras.liveLimitMin} dk", style = KType.mono)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (!queued) {
+                        io.github.samulvanunu.konsey.ui.components.PrimaryButton(
+                            if (job.stopRequested) "KAYDEDİLİYOR…" else "DURDUR VE KAYDET",
+                            onClick = { DownloadQueue.stopLive(job.id) },
+                            modifier = Modifier.weight(1f),
+                            enabled = !job.stopRequested,
+                            height = 44.dp,
+                        )
+                    }
+                    OutlineButton(
+                        if (queued) "Sıradan çıkar" else "İptal",
+                        onClick = { DownloadQueue.cancel(job.id) },
+                        modifier = if (queued) Modifier.fillMaxWidth() else Modifier.weight(0.6f),
+                        color = c.error,
+                        height = 44.dp,
+                    )
+                }
+            } else {
             if (!queued) {
                 val indeterminate = job.status == JobStatus.PROCESSING || (running && job.percent <= 0f)
                 KProgressBar(job.percent, indeterminate = indeterminate)
@@ -175,6 +205,7 @@ private fun ActiveJobCard(job: DownloadJob) {
                 icon = KIcons.Close,
                 height = 44.dp,
             )
+            }
         }
     }
 }

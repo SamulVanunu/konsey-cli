@@ -40,6 +40,7 @@ import io.github.samulvanunu.konsey.ui.components.KIcons
 import io.github.samulvanunu.konsey.ui.components.KType
 import io.github.samulvanunu.konsey.ui.components.MonoLabel
 import io.github.samulvanunu.konsey.ui.components.OutlineButton
+import io.github.samulvanunu.konsey.ui.components.Pill
 import io.github.samulvanunu.konsey.ui.components.PrimaryButton
 import io.github.samulvanunu.konsey.ui.components.RadioRow
 import io.github.samulvanunu.konsey.ui.components.Thumb
@@ -87,6 +88,12 @@ fun FormatScreen(vm: MainViewModel, onBack: () -> Unit, onNext: () -> Unit) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(v.title, style = KType.body.copy(fontWeight = FontWeight.SemiBold, lineHeight = 18.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(listOf(v.uploader, v.platform).filter { it.isNotBlank() }.joinToString(" · "), style = KType.mono, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (v.isLive) {
+                            Text(
+                                if (v.liveStatus == "is_upcoming") "◷ YAKINDA CANLI" else "● CANLI YAYIN",
+                                style = KType.mono.copy(color = c.error, fontWeight = FontWeight.SemiBold),
+                            )
+                        }
                     }
                 }
             }
@@ -118,6 +125,24 @@ fun FormatScreen(vm: MainViewModel, onBack: () -> Unit, onNext: () -> Unit) {
             }
 
             // Ses
+            if (v.isLive) {
+                MonoLabel("KAYIT SÜRESİ")
+                val limit by vm.extras.collectAsStateWithLifecycle()
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0 to "Sınırsız", 15 to "15 dk", 30 to "30 dk", 60 to "1 saat").forEach { (m, label) ->
+                        Pill(label, limit.liveLimitMin == m, onClick = { vm.updateExtras { it.copy(liveLimitMin = m) } })
+                    }
+                }
+                io.github.samulvanunu.konsey.ui.components.Card(padding = 14.dp) {
+                    Text(
+                        if (v.liveStatus == "is_upcoming")
+                            "Yayın henüz başlamadı. KONSEY bekler ve yayın başlayınca kaydı kendiliğinden başlatır."
+                        else
+                            "Canlı yayın şu andan itibaren kaydedilir. İndirmeler'den istediğin an \"Durdur ve kaydet\" diyebilirsin; o ana kadarki kısım telefona kaydedilir.",
+                        style = KType.bodyMuted.copy(lineHeight = 18.sp),
+                    )
+                }
+            } else {
             MonoLabel("SADECE SES")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("mp3" to "320k", "m4a" to "AAC", "opus" to "Verimli", "wav" to "Kayıpsız").forEach { (fmt, hint) ->
@@ -157,6 +182,7 @@ fun FormatScreen(vm: MainViewModel, onBack: () -> Unit, onNext: () -> Unit) {
                 Icon(KIcons.Image, null, tint = c.text, modifier = Modifier.size(18.dp))
                 Text("Sadece kapak görseli (PNG)", style = KType.body.copy(color = c.text))
             }
+            }
         }
 
         // Alt çubuk
@@ -165,8 +191,16 @@ fun FormatScreen(vm: MainViewModel, onBack: () -> Unit, onNext: () -> Unit) {
             Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            OutlineButton("Hemen indir", onClick = { vm.startDownload(skipExtras = true) }, modifier = Modifier.width(112.dp), height = 50.dp)
-            PrimaryButton("EKSTRALAR", onClick = onNext, modifier = Modifier.weight(1f), trailingIcon = KIcons.Next)
+            if (v.isLive) {
+                PrimaryButton(
+                    if (v.liveStatus == "is_upcoming") "BEKLE VE KAYDET" else "● KAYDI BAŞLAT",
+                    onClick = { vm.startLiveRecording() },
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                OutlineButton("Hemen indir", onClick = { vm.startDownload(skipExtras = true) }, modifier = Modifier.width(112.dp), height = 50.dp)
+                PrimaryButton("EKSTRALAR", onClick = onNext, modifier = Modifier.weight(1f), trailingIcon = KIcons.Next)
+            }
         }
     }
 }

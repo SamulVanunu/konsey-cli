@@ -22,7 +22,7 @@ object Storage {
 
     const val FOLDER = "KONSEY"
     private const val PREFS = "konsey_config"
-    private const val MAX_HISTORY = 200
+    private const val MAX_HISTORY = 1000
 
     private val _settings = MutableStateFlow(KonseySettings())
     val settings: StateFlow<KonseySettings> = _settings.asStateFlow()
@@ -203,6 +203,7 @@ object Storage {
                 files = if (files == null) emptyList() else (0 until files.length()).map { files.optString(it) },
                 uris = o.optJSONArray("uris")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(),
                 thumbnail = o.optString("thumbnail", ""),
+                inHistory = o.optBoolean("inHistory", true),
             )
         }
     }.getOrDefault(emptyList())
@@ -260,8 +261,68 @@ object Storage {
 
     @Synchronized
     fun clearHistory() {
-        _history.value = emptyList()
-        saveHistory(emptyList())
+        // Sadece geçmiş listesi temizlenir: başarılı indirmeler Kitaplık'ta kalır
+        val list = _history.value.filter { it.ok && it.files.isNotEmpty() }.map { it.copy(inHistory = false) }
+        _history.value = list
+        saveHistory(list)
+    }
+
+    /**
+     * Download/KONSEY ve Music/KONSEY'deki, kaydı olmayan video/müzikleri Kitaplık'a ekler
+     * (örneğin eski sürümde geçmiş temizlenince kaybolanlar). IO iş parçacığında çağrılmalı.
+     */
+    fun scanLibrary(context: Context): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return 0
+        val known = _history.value.flatMap { it.uris }.mapNotNull { Uri.parse(it).lastPathSegment }.toSet()
+        val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        val found = mutableListOf<HistoryEntry>()
+        runCatching {
+            context.contentResolver.query(
+                collection,
+                arrayOf(
+                    MediaStore.MediaColumns._ID,
+                    MediaStore.MediaColumns.DISPLAY_NAME,
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    MediaStore.MediaColumns.MIME_TYPE,
+                    MediaStore.MediaColumns.DATE_ADDED,
+                ),
+                "(${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? OR ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?) AND " +
+                    "(${MediaStore.MediaColumns.MIME_TYPE} LIKE 'video/%' OR ${MediaStore.MediaColumns.MIME_TYPE} LIKE 'audio/%')",
+                arrayOf("${Environment.DIRECTORY_DOWNLOADS}/$FOLDER/%", "${Environment.DIRECTORY_MUSIC}/$FOLDER/%"),
+                null,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    if (id.toString() in known) continue
+                    val name = c.getString(1) ?: continue
+                    val rel = c.getString(2)?.trimEnd('/') ?: ""
+                    val mime = c.getString(3) ?: ""
+                    val added = c.getLong(4) * 1000
+                    found += HistoryEntry(
+                        id = added + (id % 1000),
+                        url = "",
+                        title = name.substringBeforeLast('.'),
+                        platform = "Dosya",
+                        detail = name.substringAfterLast('.', "").uppercase(),
+                        kind = if (mime.startsWith("audio/")) "audio" else "video",
+                        ok = true,
+                        error = null,
+                        timestamp = added,
+                        files = listOf("$rel/$name"),
+                        uris = listOf(android.content.ContentUris.withAppendedId(collection, id).toString()),
+                        inHistory = false,
+                    )
+                }
+            }
+        }
+        if (found.isNotEmpty()) {
+            synchronized(this) {
+                val list = (_history.value + found).sortedByDescending { it.timestamp }.take(MAX_HISTORY)
+                _history.value = list
+                saveHistory(list)
+            }
+        }
+        return found.size
     }
 
     private fun saveHistory(list: List<HistoryEntry>) {
@@ -281,6 +342,7 @@ object Storage {
                     .put("files", JSONArray(h.files))
                     .put("uris", JSONArray(h.uris))
                     .put("thumbnail", h.thumbnail)
+                    .put("inHistory", h.inHistory)
             )
         }
         runCatching { historyFile().writeText(arr.toString()) }
@@ -302,7 +364,7 @@ object Storage {
         val result = mutableListOf<Pair<String, String>>()
         srcDir.walkTopDown()
             .filter { it.isFile }
-            .filterNot { it.name.endsWith(".part") || it.name.endsWith(".ytdl") || it.name.endsWith(".temp") }
+            .filterNot { it.name.endsWith(".part") || it.name.contains(".part-Frag") || it.name.endsWith(".ytdl") || it.name.endsWith(".temp") }
             .forEach { file ->
                 val rel = file.relativeTo(srcDir).parent.orEmpty()
                 val isAudio = file.extension.lowercase() in audioExt

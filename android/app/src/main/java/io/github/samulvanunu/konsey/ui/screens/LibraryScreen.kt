@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +35,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import android.net.Uri
+import io.github.samulvanunu.konsey.core.Share
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +75,10 @@ fun LibraryScreen(vm: MainViewModel) {
     var sortMenu by remember { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<Long?>(null) }
     var confirmDelete by remember { mutableStateOf<HistoryEntry?>(null) }
+    val context = LocalContext.current
+
+    // Kaydı olmayan (örn. geçmiş temizlenince kaybolmuş) dosyaları klasörden bul
+    LaunchedEffect(Unit) { vm.scanLibrary() }
 
     val library = history
         .filter { it.ok && it.mainFile() != null }
@@ -213,6 +221,17 @@ fun LibraryScreen(vm: MainViewModel) {
                         onClick = {
                             menuFor = null
                             vm.enqueue(e)
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Paylaş", style = KType.body) },
+                        onClick = {
+                            menuFor = null
+                            val i = e.files.indexOfFirst { it == e.mainFile() }
+                            val uri = e.uris.getOrNull(i)
+                            if (uri == null || !Share.share(context, Uri.parse(uri), e.mainFile()!!.substringAfterLast('/'), e.title)) {
+                                vm.toast("Bu dosya paylaşılamadı.")
+                            }
                         },
                     )
                     DropdownMenuItem(

@@ -24,8 +24,11 @@ data class VideoInfo(
     val hasSubtitles: Boolean,
     val subLangs: List<String>,
     val chapters: List<Chapter>,
+    /** is_live / is_upcoming / was_live / not_live */
+    val liveStatus: String = "not_live",
 ) {
     val platform: String get() = Format.platformName(extractor, webpageUrl)
+    val isLive: Boolean get() = liveStatus == "is_live" || liveStatus == "is_upcoming"
 }
 
 data class PlaylistEntry(
@@ -78,6 +81,9 @@ data class Extras(
     val embedSubs: Boolean = false,
     val saveThumbnail: Boolean = false,
     val sponsorBlock: Boolean = false,
+    /** Canlı yayın kaydı: 0 = sınırsız, aksi halde dakika */
+    val liveLimitMin: Int = 0,
+    val liveUpcoming: Boolean = false,
 )
 
 data class KonseySettings(
@@ -112,6 +118,8 @@ data class HistoryEntry(
     /** files ile aynı sırada, oynatıcının açtığı içerik adresleri (content://…) */
     val uris: List<String> = emptyList(),
     val thumbnail: String = "",
+    /** false: geçmiş temizlendi ama dosya Kitaplık'ta kalır */
+    val inHistory: Boolean = true,
 )
 
 enum class JobStatus { QUEUED, RUNNING, PROCESSING, DONE, FAILED, CANCELED }
@@ -133,6 +141,11 @@ data class DownloadJob(
     val error: String? = null,
     val files: List<String> = emptyList(),
     val uris: List<String> = emptyList(),
+    val isLive: Boolean = false,
+    /** Canlı kayıtta "Durdur ve kaydet" istendi */
+    val stopRequested: Boolean = false,
+    val liveSize: String = "",
+    val liveElapsed: String = "",
 ) {
     val detail: String
         get() = buildList {

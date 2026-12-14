@@ -75,26 +75,25 @@ class DownloadService : Service() {
         DownloadQueue.update(id) { it.copy(status = JobStatus.RUNNING, stage = "Konsey ağına bağlanıldı…") }
         notify(job.title, "Bağlanıyor…", 0f, true)
 
+        // Canlı kayıtta süre sınırı: dolunca "durdur ve kaydet"
+        val limitJob = if (job.isLive && job.extras.liveLimitMin > 0) scope.launch {
+            kotlinx.coroutines.delay(job.extras.liveLimitMin * 60_000L)
+            DownloadQueue.stopLive(id)
+        } else null
+
         try {
             val request = YtDlp.buildRequest(this, job, settings, dir)
-            YtDlp.execute(request, id) { p ->
-                val stage = p.stage
-                DownloadQueue.update(id) { j ->
-                    if (j.status == JobStatus.CANCELED) j
-                    else if (stage != null) j.copy(status = JobStatus.PROCESSING, stage = stage)
-                    else if (p.percent >= 0f) j.copy(
-                        status = JobStatus.RUNNING,
-                        percent = p.percent.coerceIn(0f, 100f),
-                        speed = p.speed,
-                        eta = if (p.etaSeconds > 0) Format.secondsToStamp(p.etaSeconds.toDouble()) else "",
-                        stage = "",
-                    ) else j
-                }
-                val now = System.currentTimeMillis()
-                if (now - lastNotify > 700) {
-                    lastNotify = now
-                    val text = stage ?: String.format(Locale.US, "%.1f%%  %s", p.percent.coerceAtLeast(0f), p.speed)
-                    notify(job.title, text, p.percent, stage != null)
+            try {
+                YtDlp.execute(request, id) { p -> onProgress(id, job.title, p) }
+            } catch (t: Throwable) {
+                // Canlı kayıt kullanıcı tarafından durdurulduysa elde edilen kısım kaydedilir
+                if (DownloadQueue.get(id)?.stopRequested != true) throw t
+            }
+            limitJob?.cancel()
+            if (DownloadQueue.get(id)?.stopRequested == true) {
+                // Yarım kalan parçalar oynatılabilir (MPEG-TS); .part uzantısını kaldır
+                dir.walkTopDown().filter { it.isFile && it.name.endsWith(".part") }.forEach { f ->
+                    f.renameTo(java.io.File(f.parentFile, f.name.removeSuffix(".part")))
                 }
             }
 
@@ -112,6 +111,7 @@ class DownloadService : Service() {
             record(id, ok = true, error = null, files = files, uris = uris)
             doneNotification(job.title, "[OK] ${files.size} dosya kaydedildi", ok = true)
         } catch (t: Throwable) {
+            limitJob?.cancel()
             dir.deleteRecursively()
             if (DownloadQueue.get(id)?.status == JobStatus.CANCELED) return
             val msg = YtDlp.cleanError(t)
@@ -119,6 +119,39 @@ class DownloadService : Service() {
             record(id, ok = false, error = msg, files = emptyList())
             doneNotification(job.title, "[HATA] $msg", ok = false)
         }
+    }
+
+    private fun onProgress(id: String, title: String, p: YtDlp.Progress) {
+                val stage = p.stage
+                DownloadQueue.update(id) { j ->
+                    if (j.status == JobStatus.CANCELED) j
+                    else if (j.isLive) j.copy(
+                        status = JobStatus.RUNNING,
+                        liveSize = p.liveSize.ifBlank { j.liveSize },
+                        liveElapsed = p.liveElapsed.ifBlank { j.liveElapsed },
+                        speed = p.speed.ifBlank { j.speed },
+                        stage = if (j.stopRequested) "Kayıt durduruluyor…" else "",
+                    )
+                    else if (stage != null) j.copy(status = JobStatus.PROCESSING, stage = stage)
+                    else if (p.percent >= 0f) j.copy(
+                        status = JobStatus.RUNNING,
+                        percent = p.percent.coerceIn(0f, 100f),
+                        speed = p.speed,
+                        eta = if (p.etaSeconds > 0) Format.secondsToStamp(p.etaSeconds.toDouble()) else "",
+                        stage = "",
+                    ) else j
+                }
+                val now = System.currentTimeMillis()
+                if (now - lastNotify > 700) {
+                    lastNotify = now
+                    val live = DownloadQueue.get(id)?.isLive == true
+                    val text = when {
+                        live -> "● CANLI KAYIT  ${p.liveElapsed}  ${p.liveSize}".trim()
+                        stage != null -> stage
+                        else -> String.format(Locale.US, "%.1f%%  %s", p.percent.coerceAtLeast(0f), p.speed)
+                    }
+                    notify(title, text, p.percent, stage != null || live)
+                }
     }
 
     private fun record(id: String, ok: Boolean, error: String?, files: List<String>, uris: List<String> = emptyList()) {

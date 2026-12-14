@@ -59,7 +59,8 @@ fun HistoryScreen(vm: MainViewModel) {
     var filter by rememberSaveable { mutableStateOf("all") }
     var confirmClear by remember { mutableStateOf(false) }
 
-    val filtered = history.filter { h ->
+    val visible = history.filter { it.inHistory }
+    val filtered = visible.filter { h ->
         (filter == "all" || h.kind == filter) &&
             (query.isBlank() || h.title.contains(query, true) || h.platform.contains(query, true) || h.url.contains(query, true))
     }
@@ -71,7 +72,7 @@ fun HistoryScreen(vm: MainViewModel) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("GEÇMİŞ", style = KType.title, modifier = Modifier.weight(1f))
-            if (history.isNotEmpty()) {
+            if (visible.isNotEmpty()) {
                 TextButton(onClick = { confirmClear = true }) { Text("Temizle", style = KType.body.copy(color = c.error)) }
             }
         }
@@ -110,7 +111,7 @@ fun HistoryScreen(vm: MainViewModel) {
 
         if (filtered.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text(if (history.isEmpty()) "Henüz operasyon yok." else "Eşleşen kayıt yok.", style = KType.mono)
+                Text(if (visible.isEmpty()) "Henüz operasyon yok." else "Eşleşen kayıt yok.", style = KType.mono)
             }
         } else {
             LazyColumn(
@@ -132,7 +133,7 @@ fun HistoryScreen(vm: MainViewModel) {
             onDismissRequest = { confirmClear = false },
             containerColor = c.surface,
             title = { Text("Geçmiş temizlensin mi?", style = KType.section) },
-            text = { Text("İndirilen dosyalar silinmez, yalnızca kayıt listesi temizlenir.", style = KType.body.copy(color = c.text)) },
+            text = { Text("Sadece geçmiş listesi temizlenir. İndirilen videolar ve müzikler telefonda ve Kitaplık'ta kalır.", style = KType.body.copy(color = c.text)) },
             confirmButton = {
                 TextButton(onClick = { Storage.clearHistory(); confirmClear = false }) {
                     Text("Temizle", style = KType.body.copy(color = c.error))
