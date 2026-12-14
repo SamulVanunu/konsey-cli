@@ -47,6 +47,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.samulvanunu.konsey.core.LiveItem
+import io.github.samulvanunu.konsey.core.LiveWatch
 import io.github.samulvanunu.konsey.core.Storage
 import io.github.samulvanunu.konsey.core.YtDlp
 import androidx.compose.ui.text.AnnotatedString
@@ -71,6 +73,8 @@ fun HomeScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
     val mode by vm.mode.collectAsStateWithLifecycle()
     val probe by vm.probe.collectAsStateWithLifecycle()
     val history by Storage.history.collectAsStateWithLifecycle()
+    val liveItems by vm.liveItems.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.refreshLive() }
     val clipboard = LocalClipboardManager.current
     // Motor durumu (ilk açılış / güncelleme) ekranda canlı görünsün diye bekleme sırasında saniyede bir yenile
     var tick by remember { mutableIntStateOf(0) }
@@ -220,6 +224,26 @@ fun HomeScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
                 ModeTile("Kapak", KIcons.Image, mode == QuickMode.THUMB, Modifier.weight(1f)) { vm.setMode(QuickMode.THUMB) }
             }
 
+            // Canlı listem
+            if (liveItems.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("CANLI LİSTEM", style = KType.section.copy(fontSize = 15.sp), modifier = Modifier.weight(1f))
+                        if (liveItems.any { it.isEnded }) {
+                            Text(
+                                "Bitenleri temizle",
+                                style = KType.mono.copy(color = c.accentText),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(role = Role.Button) { LiveWatch.clearEnded() }
+                                    .padding(4.dp),
+                            )
+                        }
+                    }
+                    liveItems.forEach { item -> LiveRow(item, vm) }
+                }
+            }
+
             // Son operasyonlar
             val recent = history.filter { it.inHistory }
             if (recent.isNotEmpty()) {
@@ -296,5 +320,49 @@ private fun ModeTile(label: String, icon: ImageVector, selected: Boolean, modifi
         Icon(icon, null, tint = if (selected) c.bright else c.text, modifier = Modifier.size(18.dp))
         Spacer(Modifier.height(6.dp))
         Text(label, style = KType.body.copy(fontSize = 12.sp, color = if (selected) c.bright else c.text))
+    }
+}
+
+@Composable
+private fun LiveRow(item: LiveItem, vm: MainViewModel) {
+    val c = K.c
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(c.surface)
+            .then(if (item.isOn) Modifier.border(1.dp, c.accent, RoundedCornerShape(12.dp)) else Modifier)
+            .clickable { if (item.isOn) vm.watchFromList(item) else vm.downloadFromList(item) }
+            .padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        io.github.samulvanunu.konsey.ui.components.Thumb(item.thumbnail, 64.dp, 40.dp, fallbackIcon = KIcons.Video)
+        Column(Modifier.weight(1f)) {
+            Text(item.title, style = KType.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                when {
+                    item.isOn -> "● CANLI"
+                    item.isUpcoming -> "◷ YAKINDA"
+                    else -> "BİTTİ · indirilebilir"
+                } + if (item.channel.isNotBlank()) " · ${item.channel}" else "",
+                style = KType.mono.copy(color = if (item.isOn) c.error else if (item.isUpcoming) c.warn else c.muted),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 3.dp),
+            )
+        }
+        if (!item.isUpcoming) {
+            SquareIconButton(
+                KIcons.Download, if (item.isOn) "Kaydet" else "İndir",
+                onClick = { vm.downloadFromList(item) },
+                background = Color.Transparent, borderColor = null,
+            )
+        }
+        SquareIconButton(
+            KIcons.Close, "Listeden çıkar",
+            onClick = { vm.removeLive(item) },
+            background = Color.Transparent, borderColor = null, tint = c.muted,
+        )
     }
 }

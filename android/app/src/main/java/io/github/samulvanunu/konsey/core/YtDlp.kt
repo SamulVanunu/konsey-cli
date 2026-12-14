@@ -267,8 +267,40 @@ object YtDlp {
             chapters = chapters,
             liveStatus = info.str("live_status")
                 ?: if (info.optBoolean("is_live")) "is_live" else "not_live",
+            hlsUrl = bestHls(formats),
         )
     }
+
+    /** Ses ve görüntüsü birlikte olan en yüksek çözünürlüklü HLS akışı (canlı izleme için) */
+    private fun bestHls(formats: JSONArray): String? {
+        var best: String? = null
+        var bestH = -1
+        for (i in 0 until formats.length()) {
+            val f = formats.optJSONObject(i) ?: continue
+            val proto = f.str("protocol") ?: continue
+            if (!proto.startsWith("m3u8")) continue
+            val vc = f.str("vcodec")
+            val ac = f.str("acodec")
+            if (vc == "none" || ac == "none") continue
+            val h = f.num("height")?.toInt() ?: 0
+            val u = f.str("manifest_url") ?: f.str("url") ?: continue
+            if (h > bestH) {
+                bestH = h
+                best = u
+            }
+        }
+        return best
+    }
+
+    /** Canlı listesi denetimi: yayının şu anki durumu (is_live, was_live, …). Hata olursa null. */
+    fun liveStatus(context: Context, url: String): String? = runCatching {
+        val req = baseRequest(url, context)
+        req.addOption("--skip-download")
+        req.addOption("--no-playlist")
+        req.addOption("--print", "%(live_status)s")
+        YoutubeDL.getInstance().execute(req, "live-${System.nanoTime()}", null).out
+            .lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() && it != "NA" }
+    }.getOrNull()
 
     // ---------- İndirme ----------
 

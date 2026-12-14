@@ -227,6 +227,8 @@ class DownloadService : Service() {
     companion object {
         const val CHANNEL_PROGRESS = "konsey_progress"
         const val CHANNEL_DONE = "konsey_done"
+        const val CHANNEL_LIVE = "konsey_live"
+        const val CHANNEL_UPDATE = "konsey_update"
         const val NOTIF_PROGRESS = 42
 
         fun ensureChannels(context: Context) {
@@ -237,6 +239,12 @@ class DownloadService : Service() {
             )
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL_DONE, "Tamamlanan operasyonlar", NotificationManager.IMPORTANCE_DEFAULT)
+            )
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_LIVE, "Canlı yayınlar (başladı / sona erdi)", NotificationManager.IMPORTANCE_HIGH)
+            )
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_UPDATE, "Uygulama güncellemeleri", NotificationManager.IMPORTANCE_DEFAULT)
             )
         }
     }

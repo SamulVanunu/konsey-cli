@@ -97,7 +97,8 @@ object PlayerConnection {
         withController(context) { c ->
             saveCurrent()
             val index = startIndex.coerceIn(0, items.lastIndex)
-            val resume = Storage.resumePosition(items[index].mediaId)
+            val live = PlayerQueue.isLive(items[index])
+            val resume = if (live) androidx.media3.common.C.TIME_UNSET else Storage.resumePosition(items[index].mediaId)
             c.shuffleModeEnabled = shuffle
             c.setMediaItems(items, index, resume)
             c.prepare()

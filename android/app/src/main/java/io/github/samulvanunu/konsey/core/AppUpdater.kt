@@ -75,10 +75,10 @@ object AppUpdater {
         }
 
     /** Otomatik kontrol: ayar açıksa ve son kontrolden 6 saat geçtiyse */
-    suspend fun autoCheck(context: Context) {
+    suspend fun autoCheck(context: Context, intervalMs: Long = CHECK_INTERVAL_MS) {
         if (!Storage.settings.value.autoCheckAppUpdate) return
         val last = Storage.prefs().getLong("lastAppCheck", 0L)
-        if (System.currentTimeMillis() - last < CHECK_INTERVAL_MS) return
+        if (System.currentTimeMillis() - last < intervalMs) return
         check(context, manual = false)
     }
 
