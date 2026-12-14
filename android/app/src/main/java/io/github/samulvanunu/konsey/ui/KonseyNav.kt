@@ -39,6 +39,12 @@ import io.github.samulvanunu.konsey.ui.screens.ExtrasScreen
 import io.github.samulvanunu.konsey.ui.screens.FormatScreen
 import io.github.samulvanunu.konsey.ui.screens.HistoryScreen
 import io.github.samulvanunu.konsey.ui.screens.HomeScreen
+import io.github.samulvanunu.konsey.ui.screens.LibraryScreen
+import io.github.samulvanunu.konsey.ui.components.MiniPlayer
+import io.github.samulvanunu.konsey.ui.components.PipVideo
+import io.github.samulvanunu.konsey.player.PipState
+import io.github.samulvanunu.konsey.player.PlayerConnection
+import io.github.samulvanunu.konsey.player.rememberPlayerUiState
 import io.github.samulvanunu.konsey.ui.screens.LoginScreen
 import io.github.samulvanunu.konsey.ui.screens.PlayerScreen
 import io.github.samulvanunu.konsey.ui.screens.PlaylistScreen
@@ -65,7 +71,7 @@ private fun NavHostController.goTab(tab: Tab) {
 }
 
 @Composable
-fun KonseyNav(vm: MainViewModel, openDownloads: MutableStateFlow<Boolean>) {
+fun KonseyNav(vm: MainViewModel, openRoute: MutableStateFlow<String?>) {
     val settings by Storage.settings.collectAsStateWithLifecycle()
     KonseyTheme(settings.theme) {
         val nav = rememberNavController()
@@ -74,7 +80,10 @@ fun KonseyNav(vm: MainViewModel, openDownloads: MutableStateFlow<Boolean>) {
         val route = backStack?.destination?.route
         val jobs by DownloadQueue.jobs.collectAsStateWithLifecycle()
         val active = jobs.count { it.status == JobStatus.QUEUED || it.status == JobStatus.RUNNING || it.status == JobStatus.PROCESSING }
-        val openDl by openDownloads.collectAsStateWithLifecycle()
+        val openR by openRoute.collectAsStateWithLifecycle()
+        val inPip by PipState.inPip.collectAsStateWithLifecycle()
+        val controller by PlayerConnection.controller.collectAsStateWithLifecycle()
+        val playerState = rememberPlayerUiState(controller)
 
         LaunchedEffect(Unit) {
             vm.nav.collect { e ->
@@ -87,14 +96,21 @@ fun KonseyNav(vm: MainViewModel, openDownloads: MutableStateFlow<Boolean>) {
             }
         }
         LaunchedEffect(Unit) { vm.message.collect { snack.showSnackbar(it) } }
-        LaunchedEffect(openDl) {
-            if (openDl) {
-                nav.goTab(Tab.DOWNLOADS)
-                openDownloads.value = false
+        LaunchedEffect(openR) {
+            when (openR) {
+                "downloads" -> nav.goTab(Tab.DOWNLOADS)
+                "player" -> nav.navigate(Routes.PLAYER) { launchSingleTop = true }
             }
+            if (openR != null) openRoute.value = null
         }
 
+        // Pencere içinde pencere: sadece video görünür
+        if (inPip) {
+            PipVideo(controller)
+        } else {
+
         val palette = K.c
+        val onPlayer = route == Routes.PLAYER
         Box(
             Modifier
                 .fillMaxSize()
@@ -110,11 +126,12 @@ fun KonseyNav(vm: MainViewModel, openDownloads: MutableStateFlow<Boolean>) {
                     )
                 }
         ) {
-            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            Column(Modifier.fillMaxSize().then(if (onPlayer) Modifier else Modifier.statusBarsPadding())) {
                 Box(Modifier.weight(1f).imePadding()) {
                     NavHost(nav, startDestination = Tab.HOME.route) {
                         composable(Tab.HOME.route) { HomeScreen(vm, onLogin = { nav.navigate(Routes.login(it)) }) }
                         composable(Tab.DOWNLOADS.route) { DownloadsScreen(vm) }
+                        composable(Tab.LIBRARY.route) { LibraryScreen(vm) }
                         composable(Tab.HISTORY.route) { HistoryScreen(vm) }
                         composable(Tab.SETTINGS.route) { SettingsScreen(vm, onLogin = { nav.navigate(Routes.login(it)) }) }
                         composable(Routes.FORMAT) {
@@ -126,7 +143,11 @@ fun KonseyNav(vm: MainViewModel, openDownloads: MutableStateFlow<Boolean>) {
                         }
                         composable(Routes.EXTRAS) { ExtrasScreen(vm, onBack = { nav.popBackStack() }) }
                         composable(Routes.PLAYLIST) { PlaylistScreen(vm, onBack = { nav.popBackStack() }) }
-                        composable(Routes.PLAYER) { PlayerScreen(vm, onBack = { nav.popBackStack() }) }
+                        composable(Routes.PLAYER) {
+                            PlayerScreen(vm, controller, playerState, onBack = {
+                                if (!nav.popBackStack()) nav.navigate(Tab.HOME.route)
+                            })
+                        }
                         composable(Routes.LOGIN) { entry ->
                             LoginScreen(vm, entry.arguments?.getString("site").orEmpty(), onBack = { nav.popBackStack() })
                         }
@@ -134,6 +155,9 @@ fun KonseyNav(vm: MainViewModel, openDownloads: MutableStateFlow<Boolean>) {
                 }
                 val tab = Tab.entries.firstOrNull { it.route == route }
                 if (tab != null) {
+                    if (playerState.hasMedia && controller != null) {
+                        MiniPlayer(controller!!, playerState, onOpen = { nav.navigate(Routes.PLAYER) { launchSingleTop = true } })
+                    }
                     BottomBar(current = tab, onSelect = { nav.goTab(it) }, badge = active)
                 }
             }
@@ -141,12 +165,13 @@ fun KonseyNav(vm: MainViewModel, openDownloads: MutableStateFlow<Boolean>) {
                 snack,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 96.dp, start = 16.dp, end = 16.dp),
+                    .padding(bottom = if (playerState.hasMedia) 160.dp else 96.dp, start = 16.dp, end = 16.dp),
             ) { data ->
                 Snackbar(containerColor = K.c.surface2, contentColor = K.c.bright) {
                     Text(data.visuals.message, style = KType.body)
                 }
             }
         }
+    }
     }
 }

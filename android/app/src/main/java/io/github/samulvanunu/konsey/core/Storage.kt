@@ -215,6 +215,50 @@ object Storage {
     }
 
     @Synchronized
+    fun removeHistory(id: Long) {
+        val list = _history.value.filterNot { it.id == id }
+        _history.value = list
+        saveHistory(list)
+    }
+
+    /** Kitaplıktan silme: kaydın dosyalarını telefondan siler ve kaydı kaldırır */
+    fun deleteEntryFiles(context: Context, entry: HistoryEntry): Int {
+        var n = 0
+        entry.uris.forEach { u ->
+            runCatching {
+                val uri = Uri.parse(u)
+                if (uri.scheme == "file") {
+                    if (File(uri.path ?: "").delete()) n++
+                } else if (context.contentResolver.delete(uri, null, null) > 0) n++
+            }
+        }
+        removeHistory(entry.id)
+        return n
+    }
+
+    // ---------- Kaldığın yerden devam ----------
+
+    private const val RESUME_KEY = "resumePositions"
+    private const val MAX_RESUME = 300
+
+    fun resumePosition(mediaId: String): Long = runCatching {
+        JSONObject(prefs().getString(RESUME_KEY, "{}") ?: "{}").optLong(mediaId, 0L)
+    }.getOrDefault(0L)
+
+    @Synchronized
+    fun saveResumePosition(mediaId: String, positionMs: Long, durationMs: Long) {
+        if (mediaId.isBlank()) return
+        runCatching {
+            val o = JSONObject(prefs().getString(RESUME_KEY, "{}") ?: "{}")
+            // Başlarda ya da sona çok yakınsa kaydetme (bitti sayılır)
+            if (positionMs < 5_000 || (durationMs > 0 && durationMs - positionMs < 8_000)) o.remove(mediaId)
+            else o.put(mediaId, positionMs)
+            while (o.length() > MAX_RESUME) o.remove(o.keys().next())
+            prefs().edit().putString(RESUME_KEY, o.toString()).apply()
+        }
+    }
+
+    @Synchronized
     fun clearHistory() {
         _history.value = emptyList()
         saveHistory(emptyList())

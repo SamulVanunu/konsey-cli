@@ -107,7 +107,7 @@ fun DownloadsScreen(vm: MainViewModel) {
                             metaColor = if (ok) c.success else c.error,
                             thumbnail = job.thumbnail,
                             fallbackIcon = if (job.quality is QualityChoice.Audio) KIcons.Music else KIcons.Video,
-                            onClick = if (ok) ({ vm.play(job.title, job.files, job.uris, job.thumbnail) }) else null,
+                            onClick = if (ok) ({ vm.play(job.title, job.files, job.uris, job.thumbnail, job.platform) }) else null,
                             trailing = if (!ok) {
                                 {
                                     io.github.samulvanunu.konsey.ui.components.SquareIconButton(
