@@ -21,7 +21,7 @@
     </a>
     <img src="https://img.shields.io/badge/Engine-Node.js%2018%2B%20%7C%20yt--dlp-16181D?style=flat-square&labelColor=0A0A0C&color=C2C7D0" alt="Node.js + yt-dlp" />
     <img src="https://img.shields.io/badge/Version-v1.0.0-16181D?style=flat-square&labelColor=0A0A0C&color=9E1010" alt="v1.0.0" />
-    <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20macOS%20%7C%20Windows-16181D?style=flat-square&labelColor=0A0A0C&color=C2C7D0" alt="Platform" />
+    <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Android-16181D?style=flat-square&labelColor=0A0A0C&color=C2C7D0" alt="Platform" />
   </p>
 </div>
 
@@ -64,7 +64,7 @@ $ konsey download https://www.youtube.com/watch?v=UqRJeqQxE8w
 
 > **Ön Gereksinimler:** [Node.js](https://nodejs.org/) (v18+), [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) ve [`ffmpeg`](https://ffmpeg.org/).
 
-### Yöntem 1: Tek Satırlık Otomatik Kurulum (Linux & macOS)
+### Yöntem 1: Tek Satırlık Otomatik Kurulum (Linux, macOS & Termux)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/SamulVanunu/konsey-cli/main/install.sh | bash
@@ -89,6 +89,21 @@ git clone https://github.com/SamulVanunu/konsey-cli.git
 cd konsey-cli
 npm link
 ```
+
+---
+
+## 📱 KONSEY Mobil (Android)
+
+KONSEY artık telefonda da var. Yerel Android uygulaması aynı motoru (yt-dlp + ffmpeg) APK'nın içinde taşır, ek kurulum gerekmez.
+
+- **Paylaş → KONSEY:** YouTube, Instagram, TikTok veya X'te paylaş butonuna basın, operasyon doğrudan başlasın.
+- Format seçimi, kesit kaydırıcısı, YouTube bölümleri, sadece ses (MP3/M4A/OPUS/WAV), altyazı, SponsorBlock, playlist seçici.
+- Bildirimde canlı ilerleme, geçmiş, 7 tema.
+
+**İndir:** [Releases](https://github.com/SamulVanunu/konsey-cli/releases) sayfasından `KONSEY-…-arm64-v8a.apk` dosyasını alın (emin değilseniz `universal`).
+Geliştirici notları ve derleme: [`android/README.md`](./android/README.md)
+
+> Termux kullanıcıları CLI'ı da telefonda çalıştırabilir: tek satırlık kurulum betiği Termux'u algılar ve bağımlılıkları `pkg` ile kurar.
 
 ---
 

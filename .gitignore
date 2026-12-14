@@ -2,3 +2,13 @@ node_modules/
 .DS_Store
 *.log
 cookies.txt
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/dist/
+*.jks
+*.keystore

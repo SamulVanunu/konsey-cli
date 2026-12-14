@@ -45,6 +45,7 @@ export function readUrlsFromBatchFile(filePath) {
 
 export function readClipboardUrl() {
   const candidates = [
+    ['termux-clipboard-get', []], // Android / Termux (Termux:API gerekir)
     ['wl-paste', ['--no-newline']],
     ['xclip', ['-selection', 'clipboard', '-o']],
     ['xsel', ['--clipboard', '--output']],
