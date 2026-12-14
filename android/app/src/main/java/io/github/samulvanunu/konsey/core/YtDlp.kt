@@ -265,6 +265,8 @@ object YtDlp {
             hasSubtitles = subs.isNotEmpty() || autoSubs.isNotEmpty(),
             subLangs = subs.take(12),
             chapters = chapters,
+            liveStatus = info.str("live_status")
+                ?: if (info.optBoolean("is_live")) "is_live" else "not_live",
         )
     }
 
@@ -292,6 +294,19 @@ object YtDlp {
 
         val q = job.quality
         val ex = job.extras
+
+        // ---------- Canlı yayın kaydı ----------
+        // Yerel HLS indirici + MPEG-TS: istediğin an durdurulabilir, yarım dosya bile oynatılabilir.
+        if (job.isLive) {
+            req.addOption("--no-part")
+            req.addOption("--hls-use-mpegts")
+            req.addOption("--downloader", "m3u8:native")
+            req.addOption("-f", "best/bestvideo+bestaudio")
+            (q as? QualityChoice.Video)?.height?.let { req.addOption("-S", "res:$it") }
+            if (ex.liveUpcoming) req.addOption("--wait-for-video", "15-60")
+            return req
+        }
+
         when (q) {
             QualityChoice.ThumbnailOnly -> {
                 req.addOption("--skip-download")
@@ -339,7 +354,17 @@ object YtDlp {
         return req
     }
 
-    data class Progress(val percent: Float, val etaSeconds: Long, val speed: String, val stage: String?)
+    data class Progress(
+        val percent: Float,
+        val etaSeconds: Long,
+        val speed: String,
+        val stage: String?,
+        val liveSize: String = "",
+        val liveElapsed: String = "",
+    )
+
+    /** Canlı kayıt satırı: "[download]   12.34MiB at  1.20MiB/s (00:01:23)" */
+    private val liveRegex = Regex("""^\[download]\s+~?\s*([\d.]+\s*[KMGT]?i?B)\s+at\s+.*?\((\d{1,2}:\d{2}(?::\d{2})?)\)""")
 
     /**
      * İndirmeyi çalıştırır; tamamlanınca yt-dlp'nin kaydettiği dosyaların yollarını döndürür.
@@ -357,7 +382,14 @@ object YtDlp {
                 else -> null
             }
             val speed = speedRegex.find(line)?.groupValues?.get(1)?.replace(" ", "") ?: ""
-            onProgress(Progress(percent, eta, speed, stage))
+            val live = liveRegex.find(line.trim())
+            onProgress(
+                Progress(
+                    percent, eta, speed, stage,
+                    liveSize = live?.groupValues?.get(1)?.replace(" ", "") ?: "",
+                    liveElapsed = live?.groupValues?.get(2) ?: "",
+                )
+            )
         }
         return response.out.lineSequence()
             .map { it.trim() }

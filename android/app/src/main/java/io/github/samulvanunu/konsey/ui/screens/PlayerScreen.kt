@@ -88,6 +88,8 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import io.github.samulvanunu.konsey.MainActivity
 import io.github.samulvanunu.konsey.core.Format
+import io.github.samulvanunu.konsey.core.Share
+import io.github.samulvanunu.konsey.player.PlayerQueue
 import io.github.samulvanunu.konsey.player.PipState
 import io.github.samulvanunu.konsey.player.PlayerUiState
 import io.github.samulvanunu.konsey.ui.MainViewModel
@@ -126,28 +128,18 @@ private fun currentUri(player: Player): Uri? =
 
 private fun shareCurrent(context: Context, player: Player, isAudio: Boolean, vm: MainViewModel) {
     val uri = currentUri(player) ?: return
-    runCatching {
-        val type = context.contentResolver.getType(uri) ?: if (isAudio) "audio/*" else "video/*"
-        val send = Intent(Intent.ACTION_SEND).apply {
-            this.type = type
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        context.startActivity(Intent.createChooser(send, "Paylaş"))
-    }.onFailure { vm.toast("Bu dosya paylaşılamadı.") }
+    val item = player.currentMediaItem
+    val title = item?.mediaMetadata?.title?.toString() ?: "KONSEY"
+    if (!Share.share(context, uri, PlayerQueue.fileName(item), title)) vm.toast("Bu dosya paylaşılamadı.")
 }
 
 private fun openWith(context: Context, player: Player, isAudio: Boolean, vm: MainViewModel) {
     val uri = currentUri(player) ?: return
-    runCatching {
-        val type = context.contentResolver.getType(uri) ?: if (isAudio) "audio/*" else "video/*"
-        val view = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, type)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        player.pause()
-        context.startActivity(Intent.createChooser(view, "Birlikte aç"))
-    }.onFailure { vm.toast("Bu dosyayı açabilecek uygulama bulunamadı.") }
+    val item = player.currentMediaItem
+    player.pause()
+    if (!Share.openWith(context, uri, PlayerQueue.fileName(item), item?.mediaMetadata?.title?.toString() ?: "Birlikte aç")) {
+        vm.toast("Bu dosyayı açabilecek uygulama bulunamadı.")
+    }
 }
 
 @Composable

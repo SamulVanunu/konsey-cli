@@ -28,6 +28,7 @@ object DownloadQueue {
         quality: QualityChoice,
         extras: Extras,
         playlistItems: String? = null,
+        isLive: Boolean = false,
     ): DownloadJob {
         val job = DownloadJob(
             id = UUID.randomUUID().toString(),
@@ -38,6 +39,7 @@ object DownloadQueue {
             quality = quality,
             extras = extras,
             playlistItems = playlistItems,
+            isLive = isLive,
         )
         _jobs.update { it + job }
         ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
@@ -64,9 +66,21 @@ object DownloadQueue {
         }
     }
 
+    /** Canlı kaydı durdurur; o ana kadar kaydedilen kısım dosya olarak saklanır */
+    fun stopLive(id: String) {
+        val job = get(id) ?: return
+        if (!job.isLive || job.status !in setOf(JobStatus.RUNNING, JobStatus.PROCESSING, JobStatus.QUEUED)) return
+        if (job.status == JobStatus.QUEUED) {
+            update(id) { it.copy(status = JobStatus.CANCELED) }
+            return
+        }
+        update(id) { it.copy(stopRequested = true, stage = "Kayıt durduruluyor…") }
+        io.github.samulvanunu.konsey.core.YtDlp.cancel(id)
+    }
+
     fun retry(context: Context, id: String) {
         val job = get(id) ?: return
-        update(id) { it.copy(status = JobStatus.QUEUED, percent = 0f, error = null, stage = "", speed = "", eta = "") }
+        update(id) { it.copy(status = JobStatus.QUEUED, percent = 0f, error = null, stage = "", speed = "", eta = "", stopRequested = false, liveSize = "", liveElapsed = "") }
         ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
     }
 

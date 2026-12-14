@@ -221,10 +221,11 @@ fun HomeScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
             }
 
             // Son operasyonlar
-            if (history.isNotEmpty()) {
+            val recent = history.filter { it.inHistory }
+            if (recent.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("SON OPERASYONLAR", style = KType.section.copy(fontSize = 15.sp))
-                    history.take(3).forEach { h ->
+                    recent.take(3).forEach { h ->
                         MediaRow(
                             title = h.title,
                             meta = "${h.platform} · ${h.detail}",

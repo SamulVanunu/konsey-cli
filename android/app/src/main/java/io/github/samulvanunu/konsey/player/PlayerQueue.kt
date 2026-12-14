@@ -20,6 +20,13 @@ object PlayerQueue {
     private const val EXTRA_SUB_URIS = "konsey.subUris"
     private const val EXTRA_SUB_LANGS = "konsey.subLangs"
     const val EXTRA_ENTRY_ID = "konsey.entryId"
+    const val EXTRA_FILE_NAME = "konsey.fileName"
+
+    /** Çalan öğenin dosya adı (paylaşımda gerçek adla görünsün diye) */
+    fun fileName(item: MediaItem?): String =
+        item?.mediaMetadata?.extras?.getString(EXTRA_FILE_NAME)
+            ?: item?.requestMetadata?.extras?.getString(EXTRA_FILE_NAME)
+            ?: (item?.mediaMetadata?.title?.toString() ?: "KONSEY") + if (isAudio(item)) ".mp3" else ".mp4"
 
     private val subtitleExt = setOf("srt", "vtt")
 
@@ -52,6 +59,7 @@ object PlayerQueue {
             putStringArrayList(EXTRA_SUB_URIS, ArrayList(subs.map { it.first }))
             putStringArrayList(EXTRA_SUB_LANGS, ArrayList(subs.map { it.second }))
             putLong(EXTRA_ENTRY_ID, entryId)
+            putString(EXTRA_FILE_NAME, playable.name)
         }
         val id = playable.uri.toString()
         val metadata = MediaMetadata.Builder()

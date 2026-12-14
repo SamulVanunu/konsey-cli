@@ -47,6 +47,8 @@ data class ExtrasForm(
     val subLangs: String = "tr,en",
     val saveThumbnail: Boolean = false,
     val sponsorBlock: Boolean = false,
+    /** Canlı yayın kaydı süre sınırı (dk), 0 = sınırsız */
+    val liveLimitMin: Int = 0,
 )
 
 sealed class NavEvent {
@@ -236,8 +238,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return (Format.clipFrom(f.clipStart, f.clipEnd.ifBlank { "end" }) as? ClipResult.Error)?.message
     }
 
+    /** Canlı yayını kaydetmeye başlar (şu andan itibaren; İndirmeler'den durdurulup kaydedilir) */
+    fun startLiveRecording() {
+        val info = _video.value ?: return
+        val q = _quality.value as? QualityChoice.Video ?: QualityChoice.Video()
+        DownloadQueue.enqueue(
+            context = getApplication(),
+            url = info.webpageUrl,
+            title = info.title,
+            thumbnail = info.thumbnail,
+            platform = info.platform,
+            quality = q,
+            extras = Extras(
+                liveLimitMin = _extras.value.liveLimitMin,
+                liveUpcoming = info.liveStatus == "is_upcoming",
+            ),
+            isLive = true,
+        )
+        finishFlow()
+    }
+
     fun startDownload(skipExtras: Boolean = false) {
         val info = _video.value ?: return
+        if (info.isLive) {
+            startLiveRecording()
+            return
+        }
         val f = if (skipExtras) ExtrasForm(subLangs = Storage.settings.value.subtitleLangs) else _extras.value
         val clip = if (f.clipEnabled) {
             when (val r = Format.clipFrom(f.clipStart, f.clipEnd.ifBlank { "end" })) {
@@ -379,6 +405,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 PlayerConnection.enqueue(getApplication(), item)
                 _message.emit("Sıraya eklendi: ${entry.title}")
             }
+        }
+    }
+
+    fun scanLibrary() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val n = Storage.scanLibrary(getApplication())
+            if (n > 0) _message.emit("$n dosya Kitaplık'a eklendi.")
         }
     }
 
