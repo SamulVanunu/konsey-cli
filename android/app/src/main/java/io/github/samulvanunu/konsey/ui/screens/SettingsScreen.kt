@@ -60,7 +60,7 @@ import io.github.samulvanunu.konsey.ui.theme.KonseyFonts
 import io.github.samulvanunu.konsey.ui.theme.Palettes
 
 @Composable
-fun SettingsScreen(vm: MainViewModel) {
+fun SettingsScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
     val c = K.c
     val context = LocalContext.current
     val s by Storage.settings.collectAsStateWithLifecycle()
@@ -150,13 +150,45 @@ fun SettingsScreen(vm: MainViewModel) {
                         listOf("tr,en", "tr", "en", "tr,en,de", "tr,en,ar").map { it to it.uppercase() },
                     ) { l -> Storage.updateSettings { it.copy(subtitleLangs = l) } }
                     ChoiceRow(
-                        "Çerez dosyası",
+                        "Çerez dosyası (gelişmiş)",
                         if (s.hasCookies) "Eklendi" else "Seçilmedi",
-                        if (s.hasCookies) listOf("pick" to "Yenisini seç (cookies.txt)", "clear" to "Kaldır") else listOf("pick" to "cookies.txt seç"),
+                        if (s.hasCookies) listOf("pick" to "cookies.txt ekle", "clear" to "Tüm oturumları ve çerezleri sil") else listOf("pick" to "cookies.txt seç"),
                         showDivider = false,
                     ) { a ->
                         if (a == "pick") cookiePicker.launch(arrayOf("text/plain", "application/octet-stream", "*/*"))
                         else Storage.clearCookies(context)
+                    }
+                }
+            }
+        }
+
+        // Hesaplar (uygulama içi giriş)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            MonoLabel("HESAPLAR")
+            Text(
+                "Instagram, TikTok gibi siteler giriş istediğinde buradan bir kez oturum açın. Şifreniz KONSEY'e iletilmez.",
+                style = KType.bodyMuted,
+            )
+            Card(padding = 14.dp) {
+                Column {
+                    Storage.loginSites.forEachIndexed { i, site ->
+                        val connected = site.id in s.loggedInSites
+                        if (connected) {
+                            ChoiceRow(
+                                site.label,
+                                "Bağlı ✓",
+                                listOf("relogin" to "Yeniden giriş yap", "logout" to "Çıkış yap"),
+                                showDivider = i < Storage.loginSites.lastIndex,
+                            ) { a ->
+                                if (a == "relogin") onLogin(site.id)
+                                else {
+                                    Storage.logoutSite(context, site.id)
+                                    vm.toast("${site.label} oturumu kapatıldı.")
+                                }
+                            }
+                        } else {
+                            ActionRow(site.label, "Giriş yap", showDivider = i < Storage.loginSites.lastIndex) { onLogin(site.id) }
+                        }
                     }
                 }
             }
@@ -180,11 +212,31 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
 
+        // Motor ayarları
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            MonoLabel("ÇEKİRDEK MOTOR")
+            Card(padding = 14.dp) {
+                Column {
+                    ToggleRow(
+                        "Otomatik güncelle", s.autoUpdateEngine,
+                        { on -> Storage.updateSettings { it.copy(autoUpdateEngine = on) } },
+                        subtitle = "Açılışta günde en fazla bir kez",
+                    )
+                    ToggleRow(
+                        "Nightly kanalı", s.nightlyEngine,
+                        { on -> Storage.updateSettings { it.copy(nightlyEngine = on) } },
+                        subtitle = "Site değişikliklerine (TikTok vb.) daha hızlı düzeltme",
+                        showDivider = false,
+                    )
+                }
+            }
+        }
+
         // Motor
         Card(border = BorderStroke(1.dp, Color(0xFF23262D))) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("ÇEKİRDEK MOTOR", style = KType.section)
+                    Text("MOTOR SÜRÜMÜ", style = KType.section)
                     Text("yt-dlp ${engine ?: "…"} · ffmpeg ✓ · QuickJS ✓", style = KType.mono, modifier = Modifier.padding(top = 4.dp))
                 }
                 Row(
@@ -223,6 +275,26 @@ fun SettingsScreen(vm: MainViewModel) {
             }
             Icon(KIcons.Next, null, tint = c.faint, modifier = Modifier.size(16.dp))
         }
+    }
+}
+
+@Composable
+private fun ActionRow(title: String, action: String, showDivider: Boolean, onClick: () -> Unit) {
+    val c = K.c
+    Column {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .clickable(role = Role.Button, onClick = onClick),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(title, style = KType.body, modifier = Modifier.weight(1f))
+            Text(action, style = KType.mono.copy(color = c.accentText))
+            Icon(KIcons.Next, null, tint = c.faint, modifier = Modifier.size(16.dp))
+        }
+        if (showDivider) Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
     }
 }
 

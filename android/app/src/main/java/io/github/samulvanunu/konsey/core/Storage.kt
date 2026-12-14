@@ -57,6 +57,9 @@ object Storage {
             sponsorBlockRemove = p.getBoolean("sponsorBlockRemove", d.sponsorBlockRemove),
             clipboardAutoDetect = p.getBoolean("clipboardAutoDetect", d.clipboardAutoDetect),
             hasCookies = cookiesFile(appContext) != null,
+            autoUpdateEngine = p.getBoolean("autoUpdateEngine", d.autoUpdateEngine),
+            nightlyEngine = p.getBoolean("nightlyEngine", d.nightlyEngine),
+            loggedInSites = p.getStringSet("loggedInSites", emptySet())?.toSet() ?: emptySet(),
         )
     }
 
@@ -73,11 +76,86 @@ object Storage {
             .putBoolean("embedThumbnailOnAudio", s.embedThumbnailOnAudio)
             .putBoolean("sponsorBlockRemove", s.sponsorBlockRemove)
             .putBoolean("clipboardAutoDetect", s.clipboardAutoDetect)
+            .putBoolean("autoUpdateEngine", s.autoUpdateEngine)
+            .putBoolean("nightlyEngine", s.nightlyEngine)
+            .putStringSet("loggedInSites", s.loggedInSites)
             .apply()
         _settings.value = s
     }
 
+    fun lastEngineUpdate(): Long = prefs().getLong("lastEngineUpdate", 0L)
+    fun markEngineUpdated() { prefs().edit().putLong("lastEngineUpdate", System.currentTimeMillis()).apply() }
+
     // ---------- Çerezler (yaş kısıtlı / üye içerikleri) ----------
+
+    /** Uygulama içi giriş ekranındaki siteler: kimlik, ad, giriş adresi, çerez alan adları */
+    data class LoginSite(val id: String, val label: String, val loginUrl: String, val domains: List<String>)
+
+    val loginSites = listOf(
+        LoginSite("instagram", "Instagram", "https://www.instagram.com/accounts/login/", listOf("instagram.com")),
+        LoginSite("tiktok", "TikTok", "https://www.tiktok.com/login", listOf("tiktok.com")),
+        LoginSite("reddit", "Reddit", "https://www.reddit.com/login/", listOf("reddit.com")),
+        LoginSite("x", "X (Twitter)", "https://x.com/i/flow/login", listOf("x.com", "twitter.com")),
+        LoginSite("youtube", "YouTube", "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fm.youtube.com", listOf("youtube.com", "google.com")),
+        LoginSite("facebook", "Facebook", "https://m.facebook.com/login/", listOf("facebook.com")),
+    )
+
+    /**
+     * WebView'de yapılan girişlerin çerezlerini yt-dlp'nin okuduğu Netscape formatında
+     * cookies.txt dosyasına yazar. Elle eklenmiş cookies.txt satırları korunur.
+     */
+    fun saveWebViewCookies(context: Context, markSite: String? = null): Int {
+        val cm = android.webkit.CookieManager.getInstance()
+        cm.flush()
+        val target = File(context.filesDir, "cookies.txt")
+        val allDomains = loginSites.flatMap { it.domains }
+        // Daha önce elle eklenmiş, giriş sitelerine ait olmayan satırları koru
+        val kept = if (target.exists()) target.readLines().filter { line ->
+            line.isNotBlank() && !line.startsWith("#") &&
+                allDomains.none { d -> line.substringBefore('\t').trimStart('.').endsWith(d) }
+        } else emptyList()
+
+        val expiry = System.currentTimeMillis() / 1000 + 180L * 24 * 3600
+        val lines = mutableListOf<String>()
+        loginSites.forEach { site ->
+            site.domains.forEach { domain ->
+                val raw = cm.getCookie("https://www.$domain") ?: cm.getCookie("https://$domain")
+                raw?.split(";")?.map { it.trim() }?.filter { it.contains('=') }?.forEach { pair ->
+                    val name = pair.substringBefore('=').trim()
+                    val value = pair.substringAfter('=').trim()
+                    if (name.isNotEmpty()) {
+                        lines += listOf(".$domain", "TRUE", "/", "TRUE", expiry.toString(), name, value).joinToString("\t")
+                    }
+                }
+            }
+        }
+        val content = buildString {
+            appendLine("# Netscape HTTP Cookie File")
+            appendLine("# KONSEY Mobil tarafından oluşturuldu")
+            (kept + lines).distinct().forEach { appendLine(it) }
+        }
+        target.writeText(content)
+        var s = _settings.value.copy(hasCookies = cookiesFile(context) != null)
+        if (markSite != null && lines.isNotEmpty()) s = s.copy(loggedInSites = s.loggedInSites + markSite)
+        updateSettings { s }
+        return lines.size
+    }
+
+    /** Bir sitenin oturumunu kapatır: WebView çerezlerini siler ve cookies.txt'yi yeniden yazar */
+    fun logoutSite(context: Context, siteId: String) {
+        val site = loginSites.firstOrNull { it.id == siteId } ?: return
+        val cm = android.webkit.CookieManager.getInstance()
+        site.domains.forEach { domain ->
+            val raw = cm.getCookie("https://www.$domain") ?: cm.getCookie("https://$domain") ?: return@forEach
+            raw.split(";").map { it.substringBefore('=').trim() }.filter { it.isNotEmpty() }.forEach { name ->
+                cm.setCookie("https://$domain", "$name=; Max-Age=0; Domain=.$domain; Path=/")
+                cm.setCookie("https://www.$domain", "$name=; Max-Age=0; Path=/")
+            }
+        }
+        cm.flush()
+        updateSettings { it.copy(loggedInSites = it.loggedInSites - siteId) }
+        saveWebViewCookies(context)
+    }
 
     fun cookiesFile(context: Context): File? =
         File(context.filesDir, "cookies.txt").takeIf { it.exists() && it.length() > 0 }
@@ -95,7 +173,8 @@ object Storage {
 
     fun clearCookies(context: Context) {
         File(context.filesDir, "cookies.txt").delete()
-        _settings.value = _settings.value.copy(hasCookies = false)
+        android.webkit.CookieManager.getInstance().removeAllCookies(null)
+        updateSettings { it.copy(hasCookies = false, loggedInSites = emptySet()) }
     }
 
     // ---------- Geçmiş ----------

@@ -16,7 +16,8 @@ KONSEY CLI'ın yerel Android uygulaması. Jetpack Compose ile yazıldı. İndirm
 | İlerleme çubuğu | Bildirimde ve İndirmeler sekmesinde canlı ilerleme |
 | `konsey history` | Geçmiş: arama, filtre, yeniden indir |
 | `konsey config` (7 tema, şablonlar, çerezler) | Ayarlar |
-| `konsey --update` | Ayarlar → Çekirdek motor → Güncelle |
+| `--cookies-from-browser` | **Hesaplar**: Instagram, TikTok, Reddit, X, YouTube, Facebook için uygulama içi giriş (oturum çerezi cookies.txt'ye yazılır, şifre saklanmaz) |
+| `konsey --update` | Açılışta günde bir kez otomatik güncelleme (varsayılan: nightly kanalı) + Ayarlar → Güncelle |
 
 Dosyalar telefonda `Download/KONSEY` klasörüne, sesler `Music/KONSEY` klasörüne kaydedilir.
 

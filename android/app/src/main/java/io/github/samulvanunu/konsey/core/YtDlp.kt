@@ -48,21 +48,50 @@ object YtDlp {
     fun ensureReady() {
         initLatch.await(120, TimeUnit.SECONDS)
         if (!ready) throw IllegalStateException("İndirme motoru başlatılamadı: ${initError ?: "zaman aşımı"}")
+        // Arka planda otomatik güncelleme sürüyorsa bitmesini bekle (en fazla 90 sn)
+        var waited = 0
+        while (updating && waited < 900) {
+            Thread.sleep(100)
+            waited++
+        }
     }
 
     fun version(context: Context): String? =
         runCatching { YoutubeDL.getInstance().version(context) }.getOrNull()
 
-    /** konsey --update karşılığı */
-    suspend fun update(context: Context): String = withContext(Dispatchers.IO) {
+    /** konsey --update karşılığı. Nightly kanalı site değişikliklerine (TikTok vb.) çok daha hızlı yetişir. */
+    suspend fun update(context: Context, nightly: Boolean = true): String = withContext(Dispatchers.IO) {
         ensureReady()
-        val status = YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel.STABLE)
+        val channel = if (nightly) YoutubeDL.UpdateChannel.NIGHTLY else YoutubeDL.UpdateChannel.STABLE
+        val status = YoutubeDL.getInstance().updateYoutubeDL(context, channel)
+        Storage.markEngineUpdated()
         when (status) {
             YoutubeDL.UpdateStatus.DONE -> "Güncellendi: ${version(context) ?: "?"}"
             YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE -> "Zaten güncel: ${version(context) ?: "?"}"
             else -> "Güncelleme tamamlandı"
         }
     }
+
+    /** Uygulama açılışında en fazla günde bir kez sessizce günceller. */
+    fun autoUpdateIfDue(context: Context) {
+        val s = Storage.settings.value
+        if (!s.autoUpdateEngine || !ready) return
+        if (System.currentTimeMillis() - Storage.lastEngineUpdate() < 20L * 60 * 60 * 1000) return
+        updating = true
+        try {
+            val channel = if (s.nightlyEngine) YoutubeDL.UpdateChannel.NIGHTLY else YoutubeDL.UpdateChannel.STABLE
+            YoutubeDL.getInstance().updateYoutubeDL(context, channel)
+            Storage.markEngineUpdated()
+        } catch (_: Throwable) {
+            // Ağ yoksa bir sonraki açılışta tekrar denenir
+        } finally {
+            updating = false
+        }
+    }
+
+    @Volatile
+    var updating: Boolean = false
+        private set
 
     private fun baseRequest(url: String, context: Context): YoutubeDLRequest {
         ensureReady()
@@ -75,11 +104,21 @@ object YtDlp {
 
     // ---------- Bilgi çekme ----------
 
-    suspend fun probe(context: Context, url: String): ProbeResult = withContext(Dispatchers.IO) {
+    @Volatile
+    private var currentProbeId: String? = null
+
+    /** Süren bilgi çekme işlemini (yt-dlp sürecini) sonlandırır */
+    fun cancelProbe() {
+        currentProbeId?.let { cancel(it) }
+    }
+
+    suspend fun probe(context: Context, rawUrl: String): ProbeResult = withContext(Dispatchers.IO) {
+        currentProbeId = "probe-${System.nanoTime()}"
+        val url = resolveShareLink(rawUrl)
         val req = baseRequest(url, context)
         req.addOption("--dump-single-json")
         req.addOption("--flat-playlist")
-        val out = YoutubeDL.getInstance().execute(req, null, null).out
+        val out = YoutubeDL.getInstance().execute(req, currentProbeId ?: "probe-${System.nanoTime()}", null).out
         val data = JSONObject(out.trim().lineSequence().last { it.isNotBlank() })
 
         val entries = data.optJSONArray("entries")
@@ -91,11 +130,50 @@ object YtDlp {
     }
 
     suspend fun fetchSingle(context: Context, url: String): VideoInfo = withContext(Dispatchers.IO) {
+        currentProbeId = "probe-${System.nanoTime()}"
         val req = baseRequest(url, context)
         req.addOption("--dump-single-json")
         req.addOption("--no-playlist")
-        val out = YoutubeDL.getInstance().execute(req, null, null).out
+        val out = YoutubeDL.getInstance().execute(req, currentProbeId ?: "probe-${System.nanoTime()}", null).out
         parseVideo(JSONObject(out.trim().lineSequence().last { it.isNotBlank() }), url)
+    }
+
+    private val shortLinkPatterns = listOf(
+        Regex("""^https?://(www\.|old\.|m\.)?reddit\.com/(r|u|user)/[^/]+/s/\w+""", RegexOption.IGNORE_CASE),
+        Regex("""^https?://(vm|vt)\.tiktok\.com/""", RegexOption.IGNORE_CASE),
+        Regex("""^https?://(www\.)?tiktok\.com/t/""", RegexOption.IGNORE_CASE),
+        Regex("""^https?://redd\.it/""", RegexOption.IGNORE_CASE),
+    )
+
+    /**
+     * Uygulamaların "paylaş" ile verdiği kısa linkleri (reddit.com/.../s/…, vm.tiktok.com/…)
+     * gerçek adrese çevirir; yt-dlp bazılarını tanımıyor.
+     */
+    fun resolveShareLink(url: String): String {
+        if (shortLinkPatterns.none { it.containsMatchIn(url) }) return url
+        var current = url
+        repeat(5) {
+            val conn = (java.net.URL(current).openConnection() as java.net.HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36")
+            }
+            val location = try {
+                if (conn.responseCode in 300..399) conn.getHeaderField("Location") else null
+            } catch (_: Exception) {
+                null
+            } finally {
+                conn.disconnect()
+            }
+            if (location.isNullOrBlank()) return current
+            current = java.net.URL(java.net.URL(current), location).toString()
+            if (shortLinkPatterns.none { it.containsMatchIn(current) }) {
+                // Takip parametrelerini at (reddit ?share_id=…, tiktok ?_r=…)
+                return current.substringBefore('?')
+            }
+        }
+        return current
     }
 
     private fun parsePlaylist(data: JSONObject, entries: JSONArray, url: String): PlaylistInfo {
@@ -293,19 +371,36 @@ object YtDlp {
         runCatching { YoutubeDL.getInstance().destroyProcessById(processId) }
     }
 
-    /** yt-dlp'nin uzun hata çıktısından okunur tek satır üretir */
-    fun cleanError(t: Throwable): String {
+    /** yt-dlp'nin uzun çıktısından asıl hata satırı */
+    fun rawError(t: Throwable): String {
         val msg = t.message ?: t.toString()
         val err = msg.lineSequence().map { it.trim() }.filter { it.startsWith("ERROR:") }.toList()
-        val text = (err.lastOrNull() ?: msg.lineSequence().lastOrNull { it.isNotBlank() } ?: msg)
+        return (err.lastOrNull() ?: msg.lineSequence().lastOrNull { it.isNotBlank() } ?: msg)
             .removePrefix("ERROR:").trim()
+    }
+
+    /** Sadece gerçekten oturum isteyen hatalar (yt-dlp'nin genel "--cookies" ipucu sayılmaz) */
+    fun needsLogin(text: String): Boolean {
+        val t = text.lowercase()
+        return "login required" in t || "sign in to confirm" in t || "requires authentication" in t ||
+            "log in" in t || "logged-in" in t || "only available for registered users" in t ||
+            "private video" in t || "rate-limit reached or login required" in t ||
+            ("instagram" in t && "not available" in t)
+    }
+
+    /** Ekranda gösterilecek kısa Türkçe açıklama + yt-dlp'nin özgün hatası */
+    fun cleanError(t: Throwable): String {
+        val text = rawError(t)
+        val short = text.substringBefore(" Use --cookies").substringBefore(" Use --cookies-from-browser")
+            .substringBefore("; please report this issue").trim()
         return when {
-            "Sign in" in text || "login" in text.lowercase() || "cookies" in text.lowercase() ->
-                "Giriş gerekli. Ayarlar'dan çerez dosyası (cookies.txt) ekleyin."
+            needsLogin(text) -> "Giriş gerekli. Ayarlar → Hesaplara giriş yap. ($short)"
             "Unsupported URL" in text -> "Bu bağlantı desteklenmiyor."
             "Unable to resolve host" in text || "Failed to resolve" in text || "Network is unreachable" in text ->
                 "İnternet bağlantısı yok."
-            else -> text.take(300)
+            "Unable to extract" in text || "Unable to download" in text ->
+                "Site yapısı değişmiş olabilir. Ayarlar → Güncelle ile motoru güncelleyip tekrar deneyin. ($short)"
+            else -> short.take(400)
         }
     }
 

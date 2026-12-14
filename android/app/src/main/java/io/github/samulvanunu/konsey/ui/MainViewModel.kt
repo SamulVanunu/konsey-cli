@@ -29,7 +29,7 @@ enum class QuickMode { VIDEO, AUDIO, CLIP, THUMB }
 sealed class ProbeState {
     data object Idle : ProbeState()
     data class Loading(val url: String) : ProbeState()
-    data class Error(val url: String, val message: String) : ProbeState()
+    data class Error(val url: String, val message: String, val raw: String, val loginSite: String?) : ProbeState()
     data class Ready(val url: String) : ProbeState()
 }
 
@@ -52,6 +52,10 @@ sealed class NavEvent {
 }
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
+
+    companion object {
+        const val PROBE_TIMEOUT_MS = 90_000L
+    }
 
     private val _urlInput = MutableStateFlow("")
     val urlInput: StateFlow<String> = _urlInput.asStateFlow()
@@ -125,8 +129,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (url == _clipboardUrl.value) dismissClipboard()
         _urlInput.value = url
         probeJob?.cancel()
+        YtDlp.cancelProbe()
         _probe.value = ProbeState.Loading(url)
         probeJob = viewModelScope.launch {
+            // Takılan bağlantılar için zaman aşımı: yt-dlp sürecini öldürür, hata olarak döner
+            val watchdog = launch {
+                kotlinx.coroutines.delay(PROBE_TIMEOUT_MS)
+                timedOut = true
+                YtDlp.cancelProbe()
+            }
+            timedOut = false
             try {
                 when (val r = YtDlp.probe(getApplication(), url)) {
                     is ProbeResult.Single -> {
@@ -148,13 +160,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                _probe.value = ProbeState.Error(url, YtDlp.cleanError(t))
+                val raw = YtDlp.rawError(t)
+                _probe.value = if (timedOut) {
+                    ProbeState.Error(url, "Zaman aşımı: site ${PROBE_TIMEOUT_MS / 1000} saniyede yanıt vermedi. Tekrar deneyin.", raw, null)
+                } else {
+                    ProbeState.Error(url, YtDlp.cleanError(t), raw, if (YtDlp.needsLogin(raw)) siteFor(url) else null)
+                }
+            } finally {
+                watchdog.cancel()
             }
         }
     }
 
+    @Volatile
+    private var timedOut = false
+
+    /** Hata veren bağlantının hangi giriş sitesine ait olduğu */
+    fun siteFor(url: String): String? {
+        val u = url.lowercase()
+        return Storage.loginSites.firstOrNull { site -> site.domains.any { it in u } }?.id
+            ?: if ("youtu.be" in u) "youtube" else null
+    }
+
     fun cancelProbe() {
         probeJob?.cancel()
+        YtDlp.cancelProbe()
         _probe.value = ProbeState.Idle
     }
 
@@ -285,7 +315,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _updating.value = true
         viewModelScope.launch {
             val msg = try {
-                YtDlp.update(getApplication())
+                YtDlp.update(getApplication(), Storage.settings.value.nightlyEngine)
             } catch (t: Throwable) {
                 "Güncelleme başarısız: ${YtDlp.cleanError(t)}"
             }

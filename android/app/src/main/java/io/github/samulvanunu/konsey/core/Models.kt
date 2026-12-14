@@ -92,6 +92,9 @@ data class KonseySettings(
     val sponsorBlockRemove: Boolean = false,
     val clipboardAutoDetect: Boolean = true,
     val hasCookies: Boolean = false,
+    val autoUpdateEngine: Boolean = true,
+    val nightlyEngine: Boolean = true,
+    val loggedInSites: Set<String> = emptySet(),
 )
 
 data class HistoryEntry(

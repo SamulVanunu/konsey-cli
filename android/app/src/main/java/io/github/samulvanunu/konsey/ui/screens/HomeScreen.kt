@@ -25,7 +25,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.samulvanunu.konsey.core.Storage
+import io.github.samulvanunu.konsey.core.YtDlp
+import androidx.compose.ui.text.AnnotatedString
 import io.github.samulvanunu.konsey.ui.MainViewModel
 import io.github.samulvanunu.konsey.ui.ProbeState
 import io.github.samulvanunu.konsey.ui.QuickMode
@@ -57,7 +64,7 @@ import io.github.samulvanunu.konsey.ui.theme.K
 import io.github.samulvanunu.konsey.ui.theme.KonseyFonts
 
 @Composable
-fun HomeScreen(vm: MainViewModel) {
+fun HomeScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
     val c = K.c
     val url by vm.urlInput.collectAsStateWithLifecycle()
     val clip by vm.clipboardUrl.collectAsStateWithLifecycle()
@@ -65,6 +72,14 @@ fun HomeScreen(vm: MainViewModel) {
     val probe by vm.probe.collectAsStateWithLifecycle()
     val history by Storage.history.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
+    // Motor durumu (ilk açılış / güncelleme) ekranda canlı görünsün diye bekleme sırasında saniyede bir yenile
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(probe) {
+        while (probe is ProbeState.Loading) {
+            delay(1000)
+            tick++
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         // Başlık
@@ -97,7 +112,12 @@ fun HomeScreen(vm: MainViewModel) {
             when (val p = probe) {
                 is ProbeState.Loading -> StatusCard(
                     border = c.border,
-                    label = "BAĞLANILIYOR…",
+                    label = when {
+                        tick < 0 -> ""
+                        !YtDlp.ready -> "MOTOR HAZIRLANIYOR (İLK AÇILIŞ)…"
+                        YtDlp.updating -> "MOTOR GÜNCELLENİYOR…"
+                        else -> "BAĞLANILIYOR…"
+                    },
                     labelColor = c.warn,
                     url = p.url,
                     loading = true,
@@ -107,10 +127,30 @@ fun HomeScreen(vm: MainViewModel) {
                     label = "[HATA] ${p.message}",
                     labelColor = c.error,
                     url = p.url,
+                    labelLines = 6,
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PrimaryButton("TEKRAR DENE", onClick = { vm.startProbe(p.url) }, modifier = Modifier.weight(1f), height = 46.dp)
-                        OutlineButton("Kapat", onClick = vm::cancelProbe, modifier = Modifier.width(88.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (p.loginSite != null) {
+                                val label = Storage.loginSites.firstOrNull { it.id == p.loginSite }?.label ?: "Hesap"
+                                PrimaryButton("$label GİRİŞİ", onClick = { onLogin(p.loginSite) }, modifier = Modifier.weight(1f), height = 46.dp)
+                                OutlineButton("Tekrar", onClick = { vm.startProbe(p.url) }, modifier = Modifier.width(88.dp))
+                            } else {
+                                PrimaryButton("TEKRAR DENE", onClick = { vm.startProbe(p.url) }, modifier = Modifier.weight(1f), height = 46.dp)
+                                OutlineButton("Kapat", onClick = vm::cancelProbe, modifier = Modifier.width(88.dp))
+                            }
+                        }
+                        Text(
+                            "Hata kaydını kopyala",
+                            style = KType.mono.copy(color = c.muted),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(role = Role.Button) {
+                                    clipboard.setText(AnnotatedString("KONSEY Mobil hata\nURL: ${p.url}\n${p.raw}"))
+                                    vm.toast("Hata kaydı kopyalandı.")
+                                }
+                                .padding(vertical = 6.dp),
+                        )
                     }
                 }
                 else -> if (clip != null) StatusCard(
@@ -214,6 +254,7 @@ private fun StatusCard(
     url: String,
     icon: ImageVector? = null,
     loading: Boolean = false,
+    labelLines: Int = 3,
     actions: @Composable () -> Unit,
 ) {
     val c = K.c
@@ -227,7 +268,7 @@ private fun StatusCard(
                     Icon(icon, null, tint = labelColor, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(8.dp))
                 }
-                Text(label, style = KType.mono.copy(color = labelColor, letterSpacing = 0.5.sp), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(label, style = KType.mono.copy(color = labelColor, letterSpacing = 0.5.sp), maxLines = labelLines, overflow = TextOverflow.Ellipsis)
             }
             Text(url, style = KType.mono.copy(fontSize = 13.sp, color = c.bright, lineHeight = 18.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
             actions()
