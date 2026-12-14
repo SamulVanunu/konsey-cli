@@ -12,6 +12,10 @@ class KonseyApp : Application() {
         Storage.init(this)
         DownloadService.ensureChannels(this)
         // yt-dlp + Python + ffmpeg + QuickJS paketleri ilk açılışta birkaç saniye sürebilir
-        thread(name = "konsey-engine-init") { YtDlp.init(this) }
+        thread(name = "konsey-engine-init") {
+            YtDlp.init(this)
+            // TikTok/Instagram gibi siteler sık değişir: motoru günde en fazla bir kez sessizce güncelle
+            YtDlp.autoUpdateIfDue(this)
+        }
     }
 }

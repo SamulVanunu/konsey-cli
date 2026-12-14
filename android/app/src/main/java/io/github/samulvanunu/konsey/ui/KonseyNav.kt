@@ -35,6 +35,7 @@ import io.github.samulvanunu.konsey.ui.screens.ExtrasScreen
 import io.github.samulvanunu.konsey.ui.screens.FormatScreen
 import io.github.samulvanunu.konsey.ui.screens.HistoryScreen
 import io.github.samulvanunu.konsey.ui.screens.HomeScreen
+import io.github.samulvanunu.konsey.ui.screens.LoginScreen
 import io.github.samulvanunu.konsey.ui.screens.PlaylistScreen
 import io.github.samulvanunu.konsey.ui.screens.SettingsScreen
 import io.github.samulvanunu.konsey.ui.theme.K
@@ -45,6 +46,8 @@ object Routes {
     const val FORMAT = "format"
     const val EXTRAS = "extras"
     const val PLAYLIST = "playlist"
+    const val LOGIN = "login/{site}"
+    fun login(site: String) = "login/$site"
 }
 
 private fun NavHostController.goTab(tab: Tab) {
@@ -92,10 +95,10 @@ fun KonseyNav(vm: MainViewModel, openDownloads: MutableStateFlow<Boolean>) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Box(Modifier.weight(1f).imePadding()) {
                     NavHost(nav, startDestination = Tab.HOME.route) {
-                        composable(Tab.HOME.route) { HomeScreen(vm) }
+                        composable(Tab.HOME.route) { HomeScreen(vm, onLogin = { nav.navigate(Routes.login(it)) }) }
                         composable(Tab.DOWNLOADS.route) { DownloadsScreen(vm) }
                         composable(Tab.HISTORY.route) { HistoryScreen(vm) }
-                        composable(Tab.SETTINGS.route) { SettingsScreen(vm) }
+                        composable(Tab.SETTINGS.route) { SettingsScreen(vm, onLogin = { nav.navigate(Routes.login(it)) }) }
                         composable(Routes.FORMAT) {
                             FormatScreen(
                                 vm,
@@ -105,6 +108,9 @@ fun KonseyNav(vm: MainViewModel, openDownloads: MutableStateFlow<Boolean>) {
                         }
                         composable(Routes.EXTRAS) { ExtrasScreen(vm, onBack = { nav.popBackStack() }) }
                         composable(Routes.PLAYLIST) { PlaylistScreen(vm, onBack = { nav.popBackStack() }) }
+                        composable(Routes.LOGIN) { entry ->
+                            LoginScreen(vm, entry.arguments?.getString("site").orEmpty(), onBack = { nav.popBackStack() })
+                        }
                     }
                 }
                 val tab = Tab.entries.firstOrNull { it.route == route }
