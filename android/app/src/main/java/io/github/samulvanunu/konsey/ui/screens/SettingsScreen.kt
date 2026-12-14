@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.samulvanunu.konsey.BuildConfig
+import io.github.samulvanunu.konsey.core.AppIcons
 import io.github.samulvanunu.konsey.core.AppUpdater
 import io.github.samulvanunu.konsey.core.FilenameTemplates
 import io.github.samulvanunu.konsey.core.Storage
@@ -119,6 +120,51 @@ fun SettingsScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
                         }
                     }
                     repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+
+        // Uygulama ikonu
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            MonoLabel("UYGULAMA İKONU")
+            var currentIcon by remember { mutableStateOf(AppIcons.current(context)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppIcons.all.forEach { icon ->
+                    val sel = icon.id == currentIcon
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .selectable(sel, role = Role.RadioButton) {
+                                if (!sel) {
+                                    AppIcons.set(context, icon.id)
+                                    currentIcon = icon.id
+                                    vm.toast("İkon değişti. Ana ekranda görünmesi birkaç saniye sürebilir.")
+                                }
+                            }
+                            .padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (icon.id == "d") Brush.linearGradient(listOf(Color(0xFFC8191C), Color(0xFF5E0707)))
+                                    else androidx.compose.ui.graphics.SolidColor(Color(0xFF0A0A0C))
+                                )
+                                .border(if (sel) 2.dp else 1.dp, if (sel) c.accentText else c.surface2, RoundedCornerShape(14.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            androidx.compose.foundation.Image(
+                                painter = androidx.compose.ui.res.painterResource(icon.fg),
+                                contentDescription = icon.label,
+                                modifier = Modifier.size(if (icon.id == "classic") 62.dp else 78.dp),
+                            )
+                        }
+                        Text(icon.label, style = KType.body.copy(fontSize = 10.sp, color = if (sel) c.bright else c.muted), maxLines = 1)
+                    }
                 }
             }
         }
