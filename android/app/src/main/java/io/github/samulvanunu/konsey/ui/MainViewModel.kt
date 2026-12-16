@@ -63,7 +63,7 @@ sealed class NavEvent {
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
-        const val PROBE_TIMEOUT_MS = 90_000L
+        const val PROBE_TIMEOUT_MS = 180_000L
     }
 
     private val _urlInput = MutableStateFlow("")

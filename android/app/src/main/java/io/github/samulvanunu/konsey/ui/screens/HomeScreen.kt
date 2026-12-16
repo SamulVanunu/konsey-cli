@@ -79,6 +79,7 @@ fun HomeScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
     // Motor durumu (ilk açılış / güncelleme) ekranda canlı görünsün diye bekleme sırasında saniyede bir yenile
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(probe) {
+        tick = 0
         while (probe is ProbeState.Loading) {
             delay(1000)
             tick++
@@ -119,10 +120,10 @@ fun HomeScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
                 is ProbeState.Loading -> StatusCard(
                     border = c.border,
                     label = when {
-                        tick < 0 -> ""
-                        !YtDlp.ready -> "MOTOR HAZIRLANIYOR (İLK AÇILIŞ)…"
-                        YtDlp.updating -> "MOTOR GÜNCELLENİYOR…"
-                        else -> "BAĞLANILIYOR…"
+                        !YtDlp.ready -> "MOTOR HAZIRLANIYOR (İLK AÇILIŞ)… $tick sn"
+                        YtDlp.updating -> "MOTOR GÜNCELLENİYOR… $tick sn"
+                        tick >= 20 && ("youtu" in p.url) -> "YOUTUBE DOĞRULAMASI ÇÖZÜLÜYOR… $tick sn\nİlk seferde 1–2 dk sürebilir, sonrakiler hızlı."
+                        else -> "BAĞLANILIYOR… $tick sn"
                     },
                     labelColor = c.warn,
                     url = p.url,
