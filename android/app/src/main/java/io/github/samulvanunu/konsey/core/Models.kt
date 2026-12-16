@@ -168,11 +168,11 @@ object FilenameTemplates {
     data class Template(val id: String, val label: String, val template: String)
 
     val all = listOf(
-        Template("clean", "Sade başlık", "%(title)s.%(ext)s"),
-        Template("channel_folder", "Kanal klasörü", "%(uploader,channel|Unknown)s/%(title)s.%(ext)s"),
-        Template("dated", "Tarih + başlık", "%(upload_date>%Y-%m-%d,release_date>%Y-%m-%d|Tarihsiz)s - %(title)s.%(ext)s"),
-        Template("channel_dated", "Kanal + tarih", "%(uploader,channel|Unknown)s/%(upload_date>%Y-%m-%d|0000-00-00)s_%(title)s [%(id)s].%(ext)s"),
-        Template("playlist_indexed", "Playlist sıralı", "%(playlist_title|Single)s/%(playlist_index|00)02d - %(title)s.%(ext)s"),
+        Template("clean", "Sade başlık", "%(title).150B.%(ext)s"),
+        Template("channel_folder", "Kanal klasörü", "%(uploader,channel|Unknown).60B/%(title).150B.%(ext)s"),
+        Template("dated", "Tarih + başlık", "%(upload_date>%Y-%m-%d,release_date>%Y-%m-%d|Tarihsiz)s - %(title).150B.%(ext)s"),
+        Template("channel_dated", "Kanal + tarih", "%(uploader,channel|Unknown).60B/%(upload_date>%Y-%m-%d|0000-00-00)s_%(title).150B [%(id)s].%(ext)s"),
+        Template("playlist_indexed", "Playlist sıralı", "%(playlist_title|Single).60B/%(playlist_index|00)02d - %(title).150B.%(ext)s"),
     )
 
     fun byId(id: String): Template = all.firstOrNull { it.id == id } ?: all.first()

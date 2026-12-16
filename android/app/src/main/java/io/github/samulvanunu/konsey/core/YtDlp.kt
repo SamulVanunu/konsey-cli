@@ -122,10 +122,13 @@ object YtDlp {
         val data = JSONObject(out.trim().lineSequence().last { it.isNotBlank() })
 
         val entries = data.optJSONArray("entries")
-        if (data.str("_type") == "playlist" && entries != null && entries.length() > 0) {
-            ProbeResult.Playlist(parsePlaylist(data, entries, url))
-        } else {
-            ProbeResult.Single(fetchSingle(context, url))
+        val formats = data.optJSONArray("formats")
+        when {
+            data.str("_type") == "playlist" && entries != null && entries.length() > 0 ->
+                ProbeResult.Playlist(parsePlaylist(data, entries, url))
+            // Tek video: ilk yanıtta formatlar zaten var, ikinci kez çekme (YouTube'da süreyi yarıya indirir)
+            formats != null && formats.length() > 0 -> ProbeResult.Single(parseVideo(data, url))
+            else -> ProbeResult.Single(fetchSingle(context, url))
         }
     }
 
@@ -447,6 +450,8 @@ object YtDlp {
     fun needsLogin(text: String): Boolean {
         val t = text.lowercase()
         return "login required" in t || "sign in to confirm" in t || "requires authentication" in t ||
+            "authentication is required" in t || "account authentication" in t ||
+            ("http error 403" in t && ("tiktok" in t || "instagram" in t || "facebook" in t || "reddit" in t || "twitter" in t)) ||
             "log in" in t || "logged-in" in t || "only available for registered users" in t ||
             "private video" in t || "rate-limit reached or login required" in t ||
             ("instagram" in t && "not available" in t)
@@ -458,8 +463,10 @@ object YtDlp {
         val short = text.substringBefore(" Use --cookies").substringBefore(" Use --cookies-from-browser")
             .substringBefore("; please report this issue").trim()
         return when {
-            needsLogin(text) -> "Giriş gerekli. Ayarlar → Hesaplara giriş yap. ($short)"
+            needsLogin(text) -> "Giriş gerekli. Aşağıdaki butonla bir kez giriş yapıp tekrar dene. ($short)"
             "Unsupported URL" in text -> "Bu bağlantı desteklenmiyor."
+            "File name too long" in text || "unable to open for writing" in text ->
+                "Dosya adı çok uzun. Bu sürümde düzeltildi; tekrar deneyin."
             "Unable to resolve host" in text || "Failed to resolve" in text || "Network is unreachable" in text ->
                 "İnternet bağlantısı yok."
             "Unable to extract" in text || "Unable to download" in text ->
