@@ -93,13 +93,50 @@ object YtDlp {
     var updating: Boolean = false
         private set
 
-    private fun baseRequest(url: String, context: Context): YoutubeDLRequest {
+    /**
+     * withCookies: null = siteye göre karar ver. TikTok herkese açık videolarda çerezsiz denenir
+     * (çerezle gelen istek, tarayıcı kimliği tutmazsa 403 alıyor); giriş gerekirse çerez + kimlikle yeniden denenir.
+     */
+    private fun baseRequest(url: String, context: Context, withCookies: Boolean? = null): YoutubeDLRequest {
         ensureReady()
         val req = YoutubeDLRequest(url)
         req.addOption("--no-warnings")
         req.addOption("--cache-dir", File(context.cacheDir, "ytdlp-cache").absolutePath)
-        Storage.cookiesFile(context)?.let { req.addOption("--cookies", it.absolutePath) }
+        val site = Storage.siteForUrl(url)
+        val useCookies = withCookies ?: (site?.id != "tiktok")
+        val cookies = Storage.cookiesFile(context)
+        if (useCookies && cookies != null) {
+            req.addOption("--cookies", cookies.absolutePath)
+            // Giriş yapılan WebView'in kimliği (eski girişlerde kaydedilmemişse sistemin WebView kimliği)
+            val ua = Storage.userAgent() ?: runCatching {
+                android.webkit.WebSettings.getDefaultUserAgent(context).replace("; wv", "")
+            }.getOrNull()
+            if (site != null && site.sendUserAgent && site.id in Storage.settings.value.loggedInSites && !ua.isNullOrBlank()) {
+                req.addOption("--user-agent", ua)
+            }
+        }
         return req
+    }
+
+    /** İlk deneme çerezsiz yapıldıysa ve giriş gerekiyorsa çerezle tekrar denenmeli mi */
+    fun shouldRetryWithCookies(context: Context, url: String, t: Throwable): Boolean =
+        Storage.siteForUrl(url)?.id == "tiktok" && Storage.cookiesFile(context) != null && needsLogin(rawError(t))
+
+    private fun newProbeId(): String = "probe-${System.nanoTime()}".also { currentProbeId = it }
+
+    private fun dumpJson(context: Context, url: String, extra: List<String>): JSONObject {
+        fun run(withCookies: Boolean?): JSONObject {
+            val req = baseRequest(url, context, withCookies)
+            req.addOption("--dump-single-json")
+            extra.forEach { req.addOption(it) }
+            val out = YoutubeDL.getInstance().execute(req, newProbeId(), null).out
+            return JSONObject(out.trim().lineSequence().last { it.isNotBlank() })
+        }
+        return try {
+            run(null)
+        } catch (t: Throwable) {
+            if (shouldRetryWithCookies(context, url, t)) run(true) else throw t
+        }
     }
 
     // ---------- Bilgi çekme ----------
@@ -113,13 +150,8 @@ object YtDlp {
     }
 
     suspend fun probe(context: Context, rawUrl: String): ProbeResult = withContext(Dispatchers.IO) {
-        currentProbeId = "probe-${System.nanoTime()}"
         val url = resolveShareLink(rawUrl)
-        val req = baseRequest(url, context)
-        req.addOption("--dump-single-json")
-        req.addOption("--flat-playlist")
-        val out = YoutubeDL.getInstance().execute(req, currentProbeId ?: "probe-${System.nanoTime()}", null).out
-        val data = JSONObject(out.trim().lineSequence().last { it.isNotBlank() })
+        val data = dumpJson(context, url, listOf("--flat-playlist"))
 
         val entries = data.optJSONArray("entries")
         val formats = data.optJSONArray("formats")
@@ -133,12 +165,7 @@ object YtDlp {
     }
 
     suspend fun fetchSingle(context: Context, url: String): VideoInfo = withContext(Dispatchers.IO) {
-        currentProbeId = "probe-${System.nanoTime()}"
-        val req = baseRequest(url, context)
-        req.addOption("--dump-single-json")
-        req.addOption("--no-playlist")
-        val out = YoutubeDL.getInstance().execute(req, currentProbeId ?: "probe-${System.nanoTime()}", null).out
-        parseVideo(JSONObject(out.trim().lineSequence().last { it.isNotBlank() }), url)
+        parseVideo(dumpJson(context, url, listOf("--no-playlist")), url)
     }
 
     private val shortLinkPatterns = listOf(
@@ -308,9 +335,15 @@ object YtDlp {
     // ---------- İndirme ----------
 
     /** buildDownloadArgs'ın birebir karşılığı */
-    fun buildRequest(context: Context, job: DownloadJob, settings: KonseySettings, outDir: File): YoutubeDLRequest {
+    fun buildRequest(
+        context: Context,
+        job: DownloadJob,
+        settings: KonseySettings,
+        outDir: File,
+        withCookies: Boolean? = null,
+    ): YoutubeDLRequest {
         outDir.mkdirs()
-        val req = baseRequest(job.url, context)
+        val req = baseRequest(job.url, context, withCookies)
         val template = FilenameTemplates.byId(
             if (job.playlistItems != null && settings.filenameTemplateId == "clean") "playlist_indexed" else settings.filenameTemplateId
         ).template

@@ -93,21 +93,60 @@ object Storage {
     // ---------- Çerezler (yaş kısıtlı / üye içerikleri) ----------
 
     /** Uygulama içi giriş ekranındaki siteler: kimlik, ad, giriş adresi, çerez alan adları */
-    data class LoginSite(val id: String, val label: String, val loginUrl: String, val domains: List<String>)
+    data class LoginSite(
+        val id: String,
+        val label: String,
+        val loginUrl: String,
+        val domains: List<String>,
+        /** Gerçekten giriş yapıldığını gösteren oturum çerezleri */
+        val sessionCookies: List<String>,
+        /** Çerezlerle birlikte giriş yapılan tarayıcının kimliği (User-Agent) gönderilsin mi */
+        val sendUserAgent: Boolean = true,
+    )
 
     val loginSites = listOf(
-        LoginSite("instagram", "Instagram", "https://www.instagram.com/accounts/login/", listOf("instagram.com")),
-        LoginSite("tiktok", "TikTok", "https://www.tiktok.com/login", listOf("tiktok.com")),
-        LoginSite("reddit", "Reddit", "https://www.reddit.com/login/", listOf("reddit.com")),
-        LoginSite("x", "X (Twitter)", "https://x.com/i/flow/login", listOf("x.com", "twitter.com")),
-        LoginSite("youtube", "YouTube", "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fm.youtube.com", listOf("youtube.com", "google.com")),
-        LoginSite("facebook", "Facebook", "https://m.facebook.com/login/", listOf("facebook.com")),
+        LoginSite("instagram", "Instagram", "https://www.instagram.com/accounts/login/", listOf("instagram.com"), listOf("sessionid")),
+        LoginSite("tiktok", "TikTok", "https://www.tiktok.com/login", listOf("tiktok.com"), listOf("sessionid", "sessionid_ss", "sid_tt")),
+        LoginSite("reddit", "Reddit", "https://www.reddit.com/login/", listOf("reddit.com"), listOf("reddit_session")),
+        LoginSite("x", "X (Twitter)", "https://x.com/i/flow/login", listOf("x.com", "twitter.com"), listOf("auth_token")),
+        LoginSite(
+            "youtube", "YouTube", "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fm.youtube.com",
+            listOf("youtube.com", "google.com"), listOf("SAPISID", "__Secure-3PSID", "LOGIN_INFO"), sendUserAgent = false,
+        ),
+        LoginSite("facebook", "Facebook", "https://m.facebook.com/login/", listOf("facebook.com"), listOf("c_user")),
     )
 
     /**
      * WebView'de yapılan girişlerin çerezlerini yt-dlp'nin okuduğu Netscape formatında
      * cookies.txt dosyasına yazar. Elle eklenmiş cookies.txt satırları korunur.
      */
+    /** Bağlantının ait olduğu giriş sitesi */
+    fun siteForUrl(url: String): LoginSite? {
+        val host = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull() ?: return null
+        val h = if (host == "youtu.be") "youtube.com" else host
+        return loginSites.firstOrNull { site -> site.domains.any { h == it || h.endsWith(".$it") } }
+    }
+
+    /** Sitenin oturum çerezi WebView'de gerçekten var mı (giriş yapılmış mı) */
+    fun hasSession(site: LoginSite): Boolean = runCatching {
+        val cm = android.webkit.CookieManager.getInstance()
+        site.domains.any { domain ->
+            val raw = cm.getCookie("https://www.$domain") ?: cm.getCookie("https://$domain") ?: ""
+            val names = raw.split(";").map { it.substringBefore('=').trim() }
+            site.sessionCookies.any { it in names }
+        }
+    }.getOrDefault(false)
+
+    /** Gerçekten oturumu olan siteler (Ayarlar'daki "Bağlı" durumu) */
+    fun refreshLoginStatus() {
+        val connected = loginSites.filter { hasSession(it) }.map { it.id }.toSet()
+        if (connected != _settings.value.loggedInSites) updateSettings { it.copy(loggedInSites = connected) }
+    }
+
+    /** Giriş yapılan WebView'in kimliği: TikTok çerezleri yalnızca bununla birlikte kabul ediyor */
+    fun saveUserAgent(ua: String) { prefs().edit().putString("webviewUserAgent", ua).apply() }
+    fun userAgent(): String? = prefs().getString("webviewUserAgent", null)
+
     fun saveWebViewCookies(context: Context, markSite: String? = null): Int {
         val cm = android.webkit.CookieManager.getInstance()
         cm.flush()
@@ -139,10 +178,11 @@ object Storage {
             (kept + lines).distinct().forEach { appendLine(it) }
         }
         target.writeText(content)
-        var s = _settings.value.copy(hasCookies = cookiesFile(context) != null)
-        if (markSite != null && lines.isNotEmpty()) s = s.copy(loggedInSites = s.loggedInSites + markSite)
-        updateSettings { s }
-        return lines.size
+        val connected = loginSites.filter { hasSession(it) }.map { it.id }.toSet()
+        updateSettings { it.copy(hasCookies = cookiesFile(context) != null, loggedInSites = connected) }
+        // Dönüş: bu sitenin oturumu bulunduysa 1, bulunamadıysa 0
+        val site = loginSites.firstOrNull { it.id == markSite }
+        return if (site == null) lines.size else if (site.id in connected) 1 else 0
     }
 
     /** Bir sitenin oturumunu kapatır: WebView çerezlerini siler ve cookies.txt'yi yeniden yazar */

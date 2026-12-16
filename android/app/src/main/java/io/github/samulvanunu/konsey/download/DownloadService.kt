@@ -86,8 +86,18 @@ class DownloadService : Service() {
             try {
                 YtDlp.execute(request, id) { p -> onProgress(id, job.title, p) }
             } catch (t: Throwable) {
-                // Canlı kayıt kullanıcı tarafından durdurulduysa elde edilen kısım kaydedilir
-                if (DownloadQueue.get(id)?.stopRequested != true) throw t
+                when {
+                    // Canlı kayıt kullanıcı tarafından durdurulduysa elde edilen kısım kaydedilir
+                    DownloadQueue.get(id)?.stopRequested == true -> Unit
+                    // TikTok: çerezsiz olmadıysa giriş çerezi + tarayıcı kimliğiyle bir kez daha dene
+                    DownloadQueue.get(id)?.status != JobStatus.CANCELED && YtDlp.shouldRetryWithCookies(this, job.url, t) -> {
+                        dir.deleteRecursively()
+                        DownloadQueue.update(id) { it.copy(stage = "Hesap oturumuyla yeniden deneniyor…") }
+                        val retry = YtDlp.buildRequest(this, job, settings, dir, withCookies = true)
+                        YtDlp.execute(retry, id) { p -> onProgress(id, job.title, p) }
+                    }
+                    else -> throw t
+                }
             }
             limitJob?.cancel()
             if (DownloadQueue.get(id)?.stopRequested == true) {
