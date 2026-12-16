@@ -69,7 +69,10 @@ fun SettingsScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
     val engine by vm.engine.collectAsStateWithLifecycle()
     val updating by vm.updating.collectAsStateWithLifecycle()
 
-    LaunchedEffect(Unit) { vm.refreshEngineVersion() }
+    LaunchedEffect(Unit) {
+        vm.refreshEngineVersion()
+        Storage.refreshLoginStatus() // "Bağlı" durumu gerçek oturum çerezine göre
+    }
 
     val cookiePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
@@ -234,7 +237,7 @@ fun SettingsScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
                                 }
                             }
                         } else {
-                            ActionRow(site.label, "Giriş yap", showDivider = i < Storage.loginSites.lastIndex) { onLogin(site.id) }
+                            ActionRow(site.label, "Giriş yapılmadı", showDivider = i < Storage.loginSites.lastIndex) { onLogin(site.id) }
                         }
                     }
                 }

@@ -60,9 +60,15 @@ fun LoginScreen(vm: MainViewModel, siteId: String, onBack: () -> Unit) {
     var webView by remember { mutableStateOf<WebView?>(null) }
 
     fun save() {
-        val n = Storage.saveWebViewCookies(context, site.id)
-        vm.toast(if (n > 0) "${site.label} oturumu kaydedildi. Bağlantıyı tekrar deneyin." else "${site.label} için oturum bulunamadı; önce giriş yapın.")
-        onBack()
+        webView?.settings?.userAgentString?.let { Storage.saveUserAgent(it) }
+        val ok = Storage.saveWebViewCookies(context, site.id) > 0
+        if (ok) {
+            vm.toast("${site.label} oturumu kaydedildi. Bağlantıyı tekrar deneyin.")
+            onBack()
+        } else {
+            // Oturum çerezi yok: kullanıcı henüz giriş yapmamış, ekranda kalsın
+            vm.toast("${site.label} girişi algılanmadı. Önce sayfada giriş yapın, sonra KAYDET'e basın.")
+        }
     }
 
     BackHandler {
