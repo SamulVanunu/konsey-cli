@@ -176,7 +176,17 @@ fun HomeScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
 
             // Bağlantı alanı
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                MonoLabel("BAĞLANTI")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    MonoLabel("BAĞLANTI", modifier = Modifier.weight(1f))
+                    Text(
+                        "Toplu indir →",
+                        style = KType.mono.copy(color = c.accentText),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(role = Role.Button) { vm.openBulk() }
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
                         Modifier

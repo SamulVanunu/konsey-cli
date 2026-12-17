@@ -13,6 +13,7 @@ KONSEY CLI'ın yerel Android uygulaması. Jetpack Compose ile yazıldı. İndirm
 | `-a mp3/m4a/opus/wav`, kapak gömme | Sadece ses seçenekleri |
 | `--subs tr`, `--thumb`, SponsorBlock | Ekstralar ekranı |
 | `--items 1,3,5` | Playlist seçici (onay kutuları) |
+| `--batch liste.txt` | **Toplu indir**: birden çok bağlantıyı yapıştır ya da paylaş, hepsi sıraya girsin; **sadece Wi-Fi'de indir** seçeneği |
 | İlerleme çubuğu | Bildirimde ve İndirmeler sekmesinde canlı ilerleme |
 | `konsey history` | Geçmiş: arama, filtre, yeniden indir |
 | `konsey config` (7 tema, şablonlar, çerezler) | Ayarlar (arka plan ve kartlar seçilen temanın rengine bürünür) |
@@ -23,6 +24,10 @@ KONSEY CLI'ın yerel Android uygulaması. Jetpack Compose ile yazıldı. İndirm
 | — | **Güncelleme bildirimi**: yeni sürüm çıkınca uygulama kapalıyken de bildirim |
 | — | **Uygulama ikonu**: Ayarlar'dan 5 ikon arasından seçim (Klasik, Monogram, Kurt, Terminal, Kırmızı V) |
 | — | **Kitaplık**: indirilen tüm video ve müzikler; filtre, sıralama, hepsini/karışık çal, sıraya ekle, sil |
+| — | **Çalma listeleri**: Kitaplık'ta kendi listelerini oluştur, sırala, çal |
+| — | **Uyku zamanlayıcısı** (15–90 dk ya da parça bitince) ve **ses ayarları**: ekolayzer ön ayarları, bas güçlendirme, ses yükseltme |
+| — | **Ana ekran widget'ı**: tek dokunuşla panodan indir, Kitaplık, son indirmeler |
+| — | **Açık tema** (Koyu / Açık / Sistem) ve **Arka plan** tanılama (son denetim, pil kısıtlaması, Xiaomi otomatik başlatma, bildirim testi) |
 | — | **Uygulama güncellemesi**: GitHub Releases'teki yeni `mobile-v…` sürümünü bulur, cihaza uygun APK'yı indirip kurar |
 | `konsey --update` | Açılışta günde bir kez otomatik güncelleme (varsayılan: nightly kanalı) + Ayarlar → Güncelle |
 

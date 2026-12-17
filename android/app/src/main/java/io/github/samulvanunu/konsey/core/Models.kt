@@ -105,7 +105,20 @@ data class KonseySettings(
     val loggedInSites: Set<String> = emptySet(),
     val autoCheckAppUpdate: Boolean = true,
     val liveNotifications: Boolean = true,
+    /** "dark" / "light" / "system" */
+    val appearance: String = "dark",
+    /** Mobil veride indirme bekletilir */
+    val wifiOnly: Boolean = false,
+    /** Ekolayzer ön ayarı: normal / bass / vocal / treble / night / rock */
+    val eqPreset: String = "normal",
+    /** Ses yükseltme (milibel, 0–1200) */
+    val loudnessMb: Int = 0,
+    /** Bas güçlendirme (0–1000) */
+    val bassStrength: Int = 0,
 )
+
+/** Kitaplık çalma listesi: geçmiş kayıtlarının kimlikleri, sıralı */
+data class UserPlaylist(val id: Long, val name: String, val entryIds: List<Long>, val createdAt: Long)
 
 data class HistoryEntry(
     val id: Long,
@@ -149,6 +162,10 @@ data class DownloadJob(
     val stopRequested: Boolean = false,
     val liveSize: String = "",
     val liveElapsed: String = "",
+    /** Mobil veride beklet */
+    val wifiOnly: Boolean = false,
+    /** Toplu indirme: başlık indirme başlayınca yt-dlp'den gelir */
+    val titlePending: Boolean = false,
 ) {
     val detail: String
         get() = buildList {

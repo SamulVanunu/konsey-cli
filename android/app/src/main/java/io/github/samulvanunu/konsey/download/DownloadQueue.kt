@@ -29,6 +29,8 @@ object DownloadQueue {
         extras: Extras,
         playlistItems: String? = null,
         isLive: Boolean = false,
+        wifiOnly: Boolean = io.github.samulvanunu.konsey.core.Storage.settings.value.wifiOnly,
+        titlePending: Boolean = false,
     ): DownloadJob {
         val job = DownloadJob(
             id = UUID.randomUUID().toString(),
@@ -40,6 +42,8 @@ object DownloadQueue {
             extras = extras,
             playlistItems = playlistItems,
             isLive = isLive,
+            wifiOnly = wifiOnly,
+            titlePending = titlePending,
         )
         _jobs.update { it + job }
         ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))

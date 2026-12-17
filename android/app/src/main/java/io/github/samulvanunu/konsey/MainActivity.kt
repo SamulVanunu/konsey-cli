@@ -16,6 +16,7 @@ import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import io.github.samulvanunu.konsey.player.PipState
+import io.github.samulvanunu.konsey.widget.KonseyWidget
 import io.github.samulvanunu.konsey.player.PlayerConnection
 import io.github.samulvanunu.konsey.player.PlayerQueue
 import io.github.samulvanunu.konsey.ui.KonseyNav
@@ -49,6 +50,9 @@ class MainActivity : ComponentActivity() {
         }
         if (intent.getBooleanExtra(EXTRA_OPEN_DOWNLOADS, false)) openRoute.value = "downloads"
         if (intent.getBooleanExtra(EXTRA_OPEN_PLAYER, false)) openRoute.value = "player"
+        intent.getStringExtra(EXTRA_OPEN_ROUTE)?.let { openRoute.value = it }
+        // Widget: "Panodan indir" — pano yalnızca pencere odaktayken okunabilir
+        if (intent.action == KonseyWidget.ACTION_PASTE) pasteOnFocus = true
     }
 
     // ---------- Oynatıcı bağlantısı ve PiP ----------
@@ -97,13 +101,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var pasteOnFocus = false
+
     // Android 10+ panoyu yalnızca uygulama odaktayken okutur
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) return
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
         val text = runCatching { cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() }.getOrNull()
-        vm.onClipboardText(text)
+        if (pasteOnFocus) {
+            pasteOnFocus = false
+            vm.pasteAndGo(text)
+        } else {
+            vm.onClipboardText(text)
+        }
     }
 
     private fun requestNeededPermissions() {
@@ -117,5 +128,6 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_OPEN_DOWNLOADS = "open_downloads"
         const val EXTRA_OPEN_PLAYER = "open_player"
+        const val EXTRA_OPEN_ROUTE = "open_route"
     }
 }

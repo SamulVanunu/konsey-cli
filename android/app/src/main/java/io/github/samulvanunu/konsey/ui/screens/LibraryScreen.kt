@@ -75,7 +75,18 @@ fun LibraryScreen(vm: MainViewModel) {
     var sortMenu by remember { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<Long?>(null) }
     var confirmDelete by remember { mutableStateOf<HistoryEntry?>(null) }
+    var addToList by remember { mutableStateOf<HistoryEntry?>(null) }
+    var openList by rememberSaveable { mutableStateOf<Long?>(null) }
+    var newList by remember { mutableStateOf(false) }
+    val playlists by Storage.playlists.collectAsStateWithLifecycle()
     val context = LocalContext.current
+
+    val opened = openList
+    if (opened != null) {
+        androidx.activity.compose.BackHandler { openList = null }
+        PlaylistDetail(vm, opened, onBack = { openList = null })
+        return
+    }
 
     // Kaydı olmayan (örn. geçmiş temizlenince kaybolmuş) dosyaları klasörden bul
     LaunchedEffect(Unit) { vm.scanLibrary() }
@@ -88,6 +99,7 @@ fun LibraryScreen(vm: MainViewModel) {
             when (filter) {
                 "video" -> !it.isAudioEntry()
                 "audio" -> it.isAudioEntry()
+                "lists" -> false
                 else -> true
             }
         }
@@ -112,7 +124,7 @@ fun LibraryScreen(vm: MainViewModel) {
                     Text("KİTAPLIK", style = KType.title, modifier = Modifier.weight(1f))
                     Text("${library.size} öğe", style = KType.mono)
                 }
-                if (shown.isNotEmpty()) {
+                if (shown.isNotEmpty() && filter != "lists") {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         PrimaryButton("HEPSİNİ ÇAL", onClick = { vm.playAll(shown) }, modifier = Modifier.weight(1f), icon = KIcons.Play, height = 46.dp)
                         OutlineButton("Karışık", onClick = { vm.playAll(shown, shuffle = true) }, modifier = Modifier.weight(1f), icon = KIcons.Shuffle)
@@ -122,8 +134,9 @@ fun LibraryScreen(vm: MainViewModel) {
                     Pill("Tümü", filter == "all", onClick = { filter = "all" })
                     Pill("Video", filter == "video", onClick = { filter = "video" })
                     Pill("Müzik", filter == "audio", onClick = { filter = "audio" })
+                    Pill("Listeler", filter == "lists", onClick = { filter = "lists" })
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                        TextButton(onClick = { sortMenu = true }) {
+                        if (filter != "lists") TextButton(onClick = { sortMenu = true }) {
                             Text(
                                 when (sort) {
                                     "old" -> "Eski ↓"
@@ -149,7 +162,27 @@ fun LibraryScreen(vm: MainViewModel) {
             }
         }
 
-        if (shown.isEmpty()) {
+        if (filter == "lists") {
+            val byId = history.associateBy { it.id }
+            items(playlists, key = { "pl" + it.id }, span = { GridItemSpan(maxLineSpan) }) { p ->
+                PlaylistCard(p, p.entryIds.mapNotNull { byId[it] }, onOpen = { openList = p.id })
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (playlists.isEmpty()) {
+                        Text(
+                            "Henüz çalma listen yok.\nBir öğeye basılı tut → \"Listeye ekle\" ya da aşağıdan oluştur.",
+                            style = KType.mono.copy(lineHeight = 18.sp),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp),
+                        )
+                    }
+                    OutlineButton("Yeni liste", onClick = { newList = true }, modifier = Modifier.fillMaxWidth(), icon = KIcons.Plus)
+                }
+            }
+        }
+
+        if (shown.isEmpty() && filter != "lists") {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
                     if (library.isEmpty()) "Kitaplık boş.\nİndirdiğin videolar ve müzikler burada toplanır."
@@ -224,6 +257,13 @@ fun LibraryScreen(vm: MainViewModel) {
                         },
                     )
                     DropdownMenuItem(
+                        text = { Text("Listeye ekle", style = KType.body) },
+                        onClick = {
+                            menuFor = null
+                            addToList = e
+                        },
+                    )
+                    DropdownMenuItem(
                         text = { Text("Paylaş", style = KType.body) },
                         onClick = {
                             menuFor = null
@@ -263,5 +303,14 @@ fun LibraryScreen(vm: MainViewModel) {
                 TextButton(onClick = { confirmDelete = null }) { Text("Vazgeç", style = KType.body.copy(color = c.text)) }
             },
         )
+    }
+
+    addToList?.let { e -> AddToPlaylistDialog(vm, e, onDismiss = { addToList = null }) }
+    if (newList) {
+        NameDialog("Yeni liste", "", onDismiss = { newList = false }) {
+            val p = Storage.createPlaylist(it)
+            newList = false
+            openList = p.id
+        }
     }
 }

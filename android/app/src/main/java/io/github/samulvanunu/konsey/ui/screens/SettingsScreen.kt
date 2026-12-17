@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.samulvanunu.konsey.BuildConfig
 import io.github.samulvanunu.konsey.core.AppIcons
+import io.github.samulvanunu.konsey.core.BackgroundHelp
+import io.github.samulvanunu.konsey.download.WatchWorker
 import io.github.samulvanunu.konsey.core.AppUpdater
 import io.github.samulvanunu.konsey.core.FilenameTemplates
 import io.github.samulvanunu.konsey.core.Storage
@@ -91,6 +93,15 @@ fun SettingsScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
 
         // Tema
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            MonoLabel("GÖRÜNÜM")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("dark" to "Koyu", "light" to "Açık", "system" to "Sistem").forEach { (id, label) ->
+                    io.github.samulvanunu.konsey.ui.components.Pill(
+                        label, s.appearance == id,
+                        onClick = { Storage.updateSettings { it.copy(appearance = id) } },
+                    )
+                }
+            }
             MonoLabel("TEMA")
             Palettes.all.chunked(4).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -178,6 +189,11 @@ fun SettingsScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
             Card(padding = 14.dp) {
                 Column {
                     InfoRow("Video klasörü", "Download/${Storage.FOLDER}")
+                    ToggleRow(
+                        "Sadece Wi-Fi'de indir", s.wifiOnly,
+                        { on -> Storage.updateSettings { it.copy(wifiOnly = on) } },
+                        subtitle = "Mobil veride indirmeler Wi-Fi gelene kadar bekler",
+                    )
                     ToggleRow(
                         title = "Sesleri Music klasörüne kaydet",
                         subtitle = if (s.audioToMusic) "Music/${Storage.FOLDER}" else "Download/${Storage.FOLDER}",
@@ -310,6 +326,50 @@ fun SettingsScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
                     }
                     Text(if (updating) "Güncelleniyor" else "Güncelle", style = KType.body)
                 }
+            }
+        }
+
+        // Arka plan: bildirimlerin gelmesi için teşhis ve ayarlar
+        var bgTick by remember { mutableStateOf(0) }
+        val ignoringBattery = remember(bgTick) { BackgroundHelp.isIgnoringBattery(context) }
+        val lastRun = remember(bgTick) { Storage.lastWorkerRun() }
+        androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+            bgTick++
+            onPauseOrDispose { }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            MonoLabel("ARKA PLAN")
+            Text(
+                "Güncelleme ve canlı yayın bildirimleri arka plan denetimiyle gelir (yaklaşık 15 dk'da bir). " +
+                    "Aşağıdaki satır uzun süre güncellenmiyorsa telefon bu denetimi durduruyordur.",
+                style = KType.bodyMuted.copy(lineHeight = 17.sp),
+            )
+            Card(padding = 14.dp) {
+                Column {
+                    ActionRow("Son arka plan denetimi", BackgroundHelp.ago(lastRun), showDivider = true) {
+                        WatchWorker.runNow(context)
+                        vm.toast("Denetim başlatıldı; birkaç saniye sonra yeniden bak.")
+                    }
+                    ActionRow(
+                        "Pil kısıtlaması",
+                        if (ignoringBattery) "Kısıtlama yok ✓" else "Kaldır",
+                        showDivider = true,
+                    ) { if (!ignoringBattery) BackgroundHelp.requestIgnoreBattery(context) else BackgroundHelp.openAppDetails(context) }
+                    if (BackgroundHelp.isXiaomi) {
+                        ActionRow("Otomatik başlatma (Xiaomi)", "Aç", showDivider = true) { BackgroundHelp.openAutostart(context) }
+                    }
+                    ActionRow("Bildirim testi", "Gönder", showDivider = false) {
+                        if (!BackgroundHelp.testNotification(context)) vm.toast("Bildirimler kapalı görünüyor. Uygulama bilgilerinden açın.")
+                    }
+                }
+            }
+        }
+
+        // Ses (ekolayzer)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            MonoLabel("SES")
+            Card(padding = 14.dp) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { SoundSection() }
             }
         }
 
