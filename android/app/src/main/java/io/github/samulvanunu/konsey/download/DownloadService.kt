@@ -75,6 +75,22 @@ class DownloadService : Service() {
         DownloadQueue.update(id) { it.copy(status = JobStatus.RUNNING, stage = "Konsey ağına bağlanıldı…") }
         notify(job.title, "Bağlanıyor…", 0f, true)
 
+        // Sadece Wi-Fi: mobil veride (ya da bağlantı yokken) bekle
+        if (job.wifiOnly) {
+            val cm = getSystemService(android.net.ConnectivityManager::class.java)
+            var waited = false
+            while (cm.activeNetwork == null || cm.isActiveNetworkMetered) {
+                if (DownloadQueue.get(id)?.status == JobStatus.CANCELED) return
+                if (!waited) {
+                    waited = true
+                    DownloadQueue.update(id) { it.copy(stage = "Wi-Fi bekleniyor…") }
+                    notify(job.title, "Wi-Fi bekleniyor… (sadece Wi-Fi açık)", 0f, true)
+                }
+                Thread.sleep(10_000)
+            }
+            if (waited) DownloadQueue.update(id) { it.copy(stage = "Konsey ağına bağlanıldı…") }
+        }
+
         // Canlı kayıtta süre sınırı: dolunca "durdur ve kaydet"
         val limitJob = if (job.isLive && job.extras.liveLimitMin > 0) scope.launch {
             kotlinx.coroutines.delay(job.extras.liveLimitMin * 60_000L)
@@ -132,6 +148,18 @@ class DownloadService : Service() {
     }
 
     private fun onProgress(id: String, title: String, p: YtDlp.Progress) {
+                p.meta?.let { (t, thumb, site) ->
+                    DownloadQueue.update(id) { j ->
+                        if (!j.titlePending || t.isBlank()) j
+                        else j.copy(
+                            title = t,
+                            thumbnail = thumb.takeIf { it.startsWith("http") } ?: j.thumbnail,
+                            platform = Format.platformName(site, j.url),
+                            titlePending = false,
+                        )
+                    }
+                    return
+                }
                 val stage = p.stage
                 DownloadQueue.update(id) { j ->
                     if (j.status == JobStatus.CANCELED) j
@@ -165,6 +193,11 @@ class DownloadService : Service() {
     }
 
     private fun record(id: String, ok: Boolean, error: String?, files: List<String>, uris: List<String> = emptyList()) {
+        recordEntry(id, ok, error, files, uris)
+        io.github.samulvanunu.konsey.widget.KonseyWidget.refresh(this)
+    }
+
+    private fun recordEntry(id: String, ok: Boolean, error: String?, files: List<String>, uris: List<String>) {
         val j = DownloadQueue.get(id) ?: return
         Storage.appendHistory(
             HistoryEntry(

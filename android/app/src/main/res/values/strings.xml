@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">KONSEY</string>
     <string name="share_label">KONSEY ile indir</string>
+    <string name="widget_description">Panodaki bağlantıyı tek dokunuşla indir, son indirmeleri gör</string>
 </resources>

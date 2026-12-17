@@ -117,6 +117,13 @@ object Format {
         return urlRegex.findAll(text).map { it.value.trimEnd('.', ',', ')', ']') }.firstOrNull { isLikelyUrl(it) }
     }
 
+    /** Metindeki tüm bağlantılar (toplu indirme), sırası korunur, tekrarlar atılır */
+    fun extractAllUrls(text: String?): List<String> {
+        if (text.isNullOrBlank()) return emptyList()
+        return urlRegex.findAll(text).map { it.value.trimEnd('.', ',', ')', ']') }
+            .filter { isLikelyUrl(it) }.distinct().toList()
+    }
+
     fun isLikelyUrl(text: String?): Boolean {
         val t = text?.trim().orEmpty()
         if (t.isEmpty() || t.length > 2048 || t.contains('\n')) return false

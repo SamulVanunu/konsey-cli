@@ -58,6 +58,7 @@ sealed class NavEvent {
     data object ToPlaylist : NavEvent()
     data object ToDownloads : NavEvent()
     data object ToPlayer : NavEvent()
+    data object ToBulk : NavEvent()
 }
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -118,8 +119,56 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _clipboardUrl.value = null
     }
 
+    // ---------- Toplu indirme ----------
+
+    private val _bulkText = MutableStateFlow("")
+    val bulkText: StateFlow<String> = _bulkText.asStateFlow()
+
+    fun openBulk(text: String = "") {
+        _bulkText.value = text
+        _nav.tryEmit(NavEvent.ToBulk)
+    }
+
+    fun startBulk(urls: List<String>, quality: QualityChoice, wifiOnly: Boolean) {
+        if (urls.isEmpty()) return
+        urls.forEach { url ->
+            DownloadQueue.enqueue(
+                context = getApplication(),
+                url = url,
+                title = url.removePrefix("https://").removePrefix("http://").removePrefix("www.").take(70),
+                thumbnail = "",
+                platform = Format.platformName(null, url),
+                quality = quality,
+                extras = Extras(
+                    subLangs = Storage.settings.value.subtitleLangs,
+                    sponsorBlock = Storage.settings.value.sponsorBlockRemove,
+                ),
+                wifiOnly = wifiOnly,
+                titlePending = true,
+            )
+        }
+        _bulkText.value = ""
+        _message.tryEmit("${urls.size} bağlantı sıraya eklendi.")
+        _nav.tryEmit(NavEvent.ToDownloads)
+    }
+
+    /** Widget'tan "Panodan indir" */
+    fun pasteAndGo(text: String?) {
+        val all = Format.extractAllUrls(text)
+        when {
+            all.size > 1 -> openBulk(all.joinToString("\n"))
+            all.size == 1 -> startProbe(all.first())
+            else -> _message.tryEmit("Panoda bağlantı yok. Önce bir video bağlantısını kopyala.")
+        }
+    }
+
     /** "Paylaş → KONSEY" ile gelen metin */
     fun onShared(text: String?) {
+        val all = Format.extractAllUrls(text)
+        if (all.size > 1) {
+            openBulk(all.joinToString("\n"))
+            return
+        }
         val url = Format.extractFirstUrl(text)
         if (url == null) {
             _message.tryEmit("Paylaşılan metinde bağlantı bulunamadı.")

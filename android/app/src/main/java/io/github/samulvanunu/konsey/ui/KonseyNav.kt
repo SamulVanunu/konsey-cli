@@ -34,6 +34,7 @@ import io.github.samulvanunu.konsey.download.DownloadQueue
 import io.github.samulvanunu.konsey.ui.components.BottomBar
 import io.github.samulvanunu.konsey.ui.components.KType
 import io.github.samulvanunu.konsey.ui.components.Tab
+import io.github.samulvanunu.konsey.ui.screens.BulkScreen
 import io.github.samulvanunu.konsey.ui.screens.DownloadsScreen
 import io.github.samulvanunu.konsey.ui.screens.ExtrasScreen
 import io.github.samulvanunu.konsey.ui.screens.FormatScreen
@@ -59,6 +60,7 @@ object Routes {
     const val PLAYLIST = "playlist"
     const val LOGIN = "login/{site}"
     const val PLAYER = "player"
+    const val BULK = "bulk"
     fun login(site: String) = "login/$site"
 }
 
@@ -73,7 +75,7 @@ private fun NavHostController.goTab(tab: Tab) {
 @Composable
 fun KonseyNav(vm: MainViewModel, openRoute: MutableStateFlow<String?>) {
     val settings by Storage.settings.collectAsStateWithLifecycle()
-    KonseyTheme(settings.theme) {
+    KonseyTheme(settings.theme, settings.appearance) {
         val nav = rememberNavController()
         val snack = remember { SnackbarHostState() }
         val backStack by nav.currentBackStackEntryAsState()
@@ -92,14 +94,21 @@ fun KonseyNav(vm: MainViewModel, openRoute: MutableStateFlow<String?>) {
                     NavEvent.ToPlaylist -> nav.navigate(Routes.PLAYLIST) { launchSingleTop = true }
                     NavEvent.ToDownloads -> nav.goTab(Tab.DOWNLOADS)
                     NavEvent.ToPlayer -> nav.navigate(Routes.PLAYER) { launchSingleTop = true }
+                    NavEvent.ToBulk -> nav.navigate(Routes.BULK) { launchSingleTop = true }
                 }
             }
         }
         LaunchedEffect(Unit) { vm.message.collect { snack.showSnackbar(it) } }
+        // Soğuk açılışta paylaşılan çoklu bağlantı (gezinme hazır olmadan gelmiş olabilir)
+        LaunchedEffect(Unit) {
+            if (vm.bulkText.value.isNotEmpty()) nav.navigate(Routes.BULK) { launchSingleTop = true }
+        }
         LaunchedEffect(openR) {
             when (openR) {
                 "downloads" -> nav.goTab(Tab.DOWNLOADS)
                 "player" -> nav.navigate(Routes.PLAYER) { launchSingleTop = true }
+                "library" -> nav.goTab(Tab.LIBRARY)
+                "home" -> nav.goTab(Tab.HOME)
             }
             if (openR != null) openRoute.value = null
         }
@@ -143,6 +152,7 @@ fun KonseyNav(vm: MainViewModel, openRoute: MutableStateFlow<String?>) {
                         }
                         composable(Routes.EXTRAS) { ExtrasScreen(vm, onBack = { nav.popBackStack() }) }
                         composable(Routes.PLAYLIST) { PlaylistScreen(vm, onBack = { nav.popBackStack() }) }
+                        composable(Routes.BULK) { BulkScreen(vm, onBack = { nav.popBackStack() }) }
                         composable(Routes.PLAYER) {
                             PlayerScreen(vm, controller, playerState, onBack = {
                                 if (!nav.popBackStack()) nav.navigate(Tab.HOME.route)

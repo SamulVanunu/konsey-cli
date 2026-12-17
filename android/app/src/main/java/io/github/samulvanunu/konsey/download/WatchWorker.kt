@@ -29,6 +29,7 @@ class WatchWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
+        Storage.markWorkerRun()
         runCatching {
             if (LiveWatch.items.value.any { !it.isEnded }) LiveWatch.checkAll(ctx)
         }
@@ -42,6 +43,13 @@ class WatchWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 
     companion object {
         private const val NAME = "konsey-watch"
+
+        /** Ayarlar'dan "Şimdi denetle": arka plan işini hemen bir kez çalıştırır */
+        fun runNow(context: Context) {
+            WorkManager.getInstance(context).enqueue(
+                androidx.work.OneTimeWorkRequestBuilder<WatchWorker>().build()
+            )
+        }
 
         fun schedule(context: Context) {
             val request = PeriodicWorkRequestBuilder<WatchWorker>(15, TimeUnit.MINUTES)

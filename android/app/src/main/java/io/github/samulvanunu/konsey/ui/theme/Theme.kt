@@ -3,7 +3,12 @@
 package io.github.samulvanunu.konsey.ui.theme
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -46,7 +51,32 @@ data class KonseyPalette(
     val accentSoft: Color get() = lerp(bg, accent, 0.14f)
     val chipBg: Color get() = lerp(bg, accent, 0.22f)
     /** Ekranın üstündeki yumuşak ışıltı */
-    val glow: Color get() = accent.copy(alpha = if (id == "mono") 0.06f else 0.16f)
+    val glow: Color get() = accent.copy(alpha = if (id == "mono") 0.06f else if (isLight) 0.10f else 0.16f)
+    val isLight: Boolean get() = bg.luminance() > 0.5f
+
+    /** Açık görünüm: nötr renkler açık, vurgu korunur (okunurluk için koyulaştırılır) */
+    fun toLight(): KonseyPalette {
+        val acc = if (id == "mono") Color(0xFF2A2F38) else accent
+        val tint = if (id == "konsey" || id == "mono") Color(0xFF808890) else swatchA
+        return copy(
+            bg = lerp(Color(0xFFF6F7F9), tint, 0.03f),
+            bar = Color(0xFFFFFFFF),
+            field = Color(0xFFFFFFFF),
+            surface = Color(0xFFFFFFFF),
+            surface2 = lerp(Color(0xFFE9ECF1), tint, 0.06f),
+            border = lerp(Color(0xFFD3D8E0), tint, 0.08f),
+            divider = Color(0xFFE6E9EE),
+            text = Color(0xFF2A2F38),
+            bright = Color(0xFF0E1116),
+            muted = Color(0xFF5B626E),
+            faint = Color(0xFF8A919D),
+            accent = acc,
+            accentText = lerp(acc, Color.Black, if (acc.luminance() > 0.35f) 0.45f else 0.1f),
+            success = Color(0xFF1B7F45),
+            warn = Color(0xFF9A6100),
+            error = Color(0xFFC62828),
+        )
+    }
 }
 
 object Palettes {
@@ -108,9 +138,26 @@ object K {
 }
 
 @Composable
-fun KonseyTheme(themeId: String, content: @Composable () -> Unit) {
-    val p = Palettes.byId(themeId)
-    val scheme = darkColorScheme(
+fun KonseyTheme(themeId: String, appearance: String = "dark", content: @Composable () -> Unit) {
+    val light = when (appearance) {
+        "light" -> true
+        "system" -> !isSystemInDarkTheme()
+        else -> false
+    }
+    val p = Palettes.byId(themeId).let { if (light) it.toLight() else it }
+    // Durum ve gezinme çubuğu simgeleri: açık temada koyu
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = light
+                isAppearanceLightNavigationBars = light
+            }
+        }
+    }
+    val base = if (light) lightColorScheme() else darkColorScheme()
+    val scheme = base.copy(
         primary = p.accent,
         onPrimary = p.onAccent,
         background = p.bg,

@@ -1,5 +1,7 @@
 package io.github.samulvanunu.konsey.ui.screens
 
+import io.github.samulvanunu.konsey.core.Storage
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -89,6 +91,7 @@ import coil.compose.AsyncImage
 import io.github.samulvanunu.konsey.MainActivity
 import io.github.samulvanunu.konsey.core.Format
 import io.github.samulvanunu.konsey.core.Share
+import io.github.samulvanunu.konsey.player.SleepTimer
 import io.github.samulvanunu.konsey.player.PlayerQueue
 import io.github.samulvanunu.konsey.player.PipState
 import io.github.samulvanunu.konsey.player.PlayerUiState
@@ -306,6 +309,9 @@ private fun VideoBox(
     var longPress by remember { mutableStateOf(false) }
     var suppressTap by remember { mutableStateOf(false) }
     var prevSpeed by remember { mutableFloatStateOf(1f) }
+    var soundDialog by remember { mutableStateOf(false) }
+    val sleep by SleepTimer.state.collectAsStateWithLifecycle()
+    if (soundDialog) SoundDialog(showSleep = true, showSound = true, onDismiss = { soundDialog = false })
     val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
 
     fun flash(text: String, icon: ImageVector? = null) {
@@ -528,6 +534,10 @@ private fun VideoBox(
                             interaction++
                             toggleSubtitles(player, !state.subtitlesOn)
                         }
+                    }
+                    OverlayButton(KIcons.Moon, "Uyku ve ses", tint = if (sleep.active) c.accentText else Color.White) {
+                        interaction++
+                        soundDialog = true
                     }
                     if (onPip != null) OverlayButton(KIcons.Pip, "Küçük pencere") { onPip() }
                 }
@@ -762,7 +772,12 @@ private fun QueueRow(item: MediaItem, current: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PlayerTopBar(title: String, onBack: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
+private fun PlayerTopBar(
+    title: String,
+    onBack: () -> Unit,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     val c = K.c
     Row(
         Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
@@ -775,13 +790,16 @@ private fun PlayerTopBar(title: String, onBack: () -> Unit, trailing: (@Composab
                 .clickable(role = Role.Button, onClick = onBack),
             contentAlignment = Alignment.Center,
         ) { Icon(KIcons.ChevronDown, "Kapat", tint = c.text, modifier = Modifier.size(24.dp)) }
+        // Başlık ortada kalsın diye iki yan eşit genişlikte
+        val sideCount = if (leading != null || trailing != null) 2 else 1
+        Row(Modifier.width(44.dp * (sideCount - 1)), verticalAlignment = Alignment.CenterVertically) { leading?.invoke() }
         Text(
             title,
             style = KType.label.copy(color = c.text),
             textAlign = TextAlign.Center,
             modifier = Modifier.weight(1f),
         )
-        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { trailing?.invoke() }
+        Row(Modifier.width(44.dp * sideCount), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) { trailing?.invoke() }
     }
 }
 
@@ -795,6 +813,11 @@ private fun AudioPlayer(vm: MainViewModel, player: Player, state: PlayerUiState,
     val context = LocalContext.current
     var showQueue by rememberSaveable { mutableStateOf(false) }
     var speedMenu by remember { mutableStateOf(false) }
+    var soundDialog by remember { mutableIntStateOf(0) }
+    val sleep by SleepTimer.state.collectAsStateWithLifecycle()
+    val settings by Storage.settings.collectAsStateWithLifecycle()
+    val soundOn = settings.eqPreset != "normal" || settings.bassStrength > 0 || settings.loudnessMb > 0
+    if (soundDialog != 0) SoundDialog(showSleep = soundDialog == 1, showSound = soundDialog == 2, onDismiss = { soundDialog = 0 })
     BackHandler { if (showQueue) showQueue = false else onBack() }
 
     Box(Modifier.fillMaxSize()) {
@@ -822,7 +845,22 @@ private fun AudioPlayer(vm: MainViewModel, player: Player, state: PlayerUiState,
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            PlayerTopBar("ŞİMDİ ÇALIYOR", onBack = onBack) {
+            PlayerTopBar("ŞİMDİ ÇALIYOR", onBack = onBack, leading = {
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Button) { soundDialog = 1 },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(KIcons.Moon, "Uyku zamanlayıcısı", tint = if (sleep.active) c.accentText else c.text, modifier = Modifier.size(21.dp)) }
+            }) {
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Button) { soundDialog = 2 },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(KIcons.Sliders, "Ses ayarları", tint = if (soundOn) c.accentText else c.text, modifier = Modifier.size(21.dp)) }
                 Box(
                     Modifier
                         .size(44.dp)

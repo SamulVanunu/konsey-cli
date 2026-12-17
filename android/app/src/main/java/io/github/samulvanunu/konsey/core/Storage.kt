@@ -36,6 +36,7 @@ object Storage {
         appContext = context.applicationContext
         _settings.value = loadSettings()
         _history.value = loadHistory()
+        _playlists.value = loadPlaylists()
     }
 
     // ---------- Ayarlar ----------
@@ -62,6 +63,11 @@ object Storage {
             loggedInSites = p.getStringSet("loggedInSites", emptySet())?.toSet() ?: emptySet(),
             autoCheckAppUpdate = p.getBoolean("autoCheckAppUpdate", d.autoCheckAppUpdate),
             liveNotifications = p.getBoolean("liveNotifications", d.liveNotifications),
+            appearance = p.getString("appearance", d.appearance) ?: d.appearance,
+            wifiOnly = p.getBoolean("wifiOnly", d.wifiOnly),
+            eqPreset = p.getString("eqPreset", d.eqPreset) ?: d.eqPreset,
+            loudnessMb = p.getInt("loudnessMb", d.loudnessMb),
+            bassStrength = p.getInt("bassStrength", d.bassStrength),
         )
     }
 
@@ -83,9 +89,81 @@ object Storage {
             .putStringSet("loggedInSites", s.loggedInSites)
             .putBoolean("autoCheckAppUpdate", s.autoCheckAppUpdate)
             .putBoolean("liveNotifications", s.liveNotifications)
+            .putString("appearance", s.appearance)
+            .putBoolean("wifiOnly", s.wifiOnly)
+            .putString("eqPreset", s.eqPreset)
+            .putInt("loudnessMb", s.loudnessMb)
+            .putInt("bassStrength", s.bassStrength)
             .apply()
         _settings.value = s
     }
+
+    /** Arka plan denetiminin (WatchWorker) en son çalıştığı an — Xiaomi vb. teşhisi için */
+    fun markWorkerRun() { prefs().edit().putLong("lastWorkerRun", System.currentTimeMillis()).apply() }
+    fun lastWorkerRun(): Long = prefs().getLong("lastWorkerRun", 0L)
+
+    // ---------- Çalma listeleri ----------
+
+    private val _playlists = MutableStateFlow<List<UserPlaylist>>(emptyList())
+    val playlists: StateFlow<List<UserPlaylist>> = _playlists.asStateFlow()
+
+    private fun playlistsFile() = File(appContext.filesDir, "playlists.json")
+
+    private fun loadPlaylists(): List<UserPlaylist> = runCatching {
+        val f = playlistsFile()
+        if (!f.exists()) return emptyList()
+        val arr = JSONArray(f.readText())
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val ids = o.optJSONArray("entries") ?: JSONArray()
+            UserPlaylist(
+                id = o.optLong("id"),
+                name = o.optString("name"),
+                entryIds = (0 until ids.length()).map { ids.optLong(it) },
+                createdAt = o.optLong("createdAt"),
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    @Synchronized
+    private fun savePlaylists(list: List<UserPlaylist>) {
+        _playlists.value = list
+        val arr = JSONArray()
+        list.forEach {
+            arr.put(
+                JSONObject().put("id", it.id).put("name", it.name)
+                    .put("entries", JSONArray(it.entryIds)).put("createdAt", it.createdAt)
+            )
+        }
+        runCatching { playlistsFile().writeText(arr.toString()) }
+    }
+
+    fun createPlaylist(name: String, firstEntry: Long? = null): UserPlaylist {
+        val p = UserPlaylist(System.currentTimeMillis(), name.trim().ifBlank { "Yeni liste" }, listOfNotNull(firstEntry), System.currentTimeMillis())
+        savePlaylists(_playlists.value + p)
+        return p
+    }
+
+    fun addToPlaylist(playlistId: Long, entryId: Long) = savePlaylists(_playlists.value.map {
+        if (it.id == playlistId && entryId !in it.entryIds) it.copy(entryIds = it.entryIds + entryId) else it
+    })
+
+    fun removeFromPlaylist(playlistId: Long, entryId: Long) = savePlaylists(_playlists.value.map {
+        if (it.id == playlistId) it.copy(entryIds = it.entryIds - entryId) else it
+    })
+
+    fun moveInPlaylist(playlistId: Long, entryId: Long, delta: Int) = savePlaylists(_playlists.value.map { p ->
+        if (p.id != playlistId) return@map p
+        val i = p.entryIds.indexOf(entryId)
+        val j = (i + delta).coerceIn(0, p.entryIds.lastIndex)
+        if (i < 0 || i == j) p else p.copy(entryIds = p.entryIds.toMutableList().apply { add(j, removeAt(i)) })
+    })
+
+    fun renamePlaylist(playlistId: Long, name: String) = savePlaylists(_playlists.value.map {
+        if (it.id == playlistId) it.copy(name = name.trim().ifBlank { it.name }) else it
+    })
+
+    fun deletePlaylist(playlistId: Long) = savePlaylists(_playlists.value.filterNot { it.id == playlistId })
 
     fun lastEngineUpdate(): Long = prefs().getLong("lastEngineUpdate", 0L)
     fun markEngineUpdated() { prefs().edit().putLong("lastEngineUpdate", System.currentTimeMillis()).apply() }

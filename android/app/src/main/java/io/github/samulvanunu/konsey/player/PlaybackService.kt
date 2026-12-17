@@ -10,15 +10,29 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import io.github.samulvanunu.konsey.MainActivity
+import io.github.samulvanunu.konsey.core.Storage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 /**
  * Arka planda oynatma: uygulamadan çıkılsa ya da ekran kapansa da çalmaya devam eder.
  * Bildirim, kilit ekranı ve kulaklık tuşları Media3 MediaSession üzerinden otomatik çalışır.
  */
+@androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
 
     private var session: MediaSession? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var fx: AudioFx? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -34,6 +48,47 @@ class PlaybackService : MediaSessionService() {
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
             .build()
+
+        // Ekolayzer / bas / ses yükseltme: oturum kimliğini biz verip efektleri ona bağlarız
+        runCatching {
+            val sid = Util.generateAudioSessionIdV21(this)
+            player.setAudioSessionId(sid)
+            fx = AudioFx(sid)
+        }
+        scope.launch { Storage.settings.collect { s -> fx?.apply(s) } }
+
+        // Uyku zamanlayıcısı
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                if (SleepTimer.state.value.endOfItem && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                    player.pause()
+                    SleepTimer.cancel()
+                }
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED && SleepTimer.state.value.endOfItem) SleepTimer.cancel()
+            }
+        })
+        scope.launch {
+            SleepTimer.state.collectLatest { st ->
+                if (st.endsAt <= 0L) return@collectLatest
+                val wait = st.endsAt - System.currentTimeMillis()
+                if (wait > 0) delay(wait)
+                // Son 5 sn'de sesi yavaşça kıs
+                val p = session?.player ?: return@collectLatest
+                if (p.isPlaying) {
+                    val v0 = p.volume
+                    for (i in 10 downTo 1) {
+                        p.volume = v0 * i / 10f
+                        delay(400)
+                    }
+                    p.pause()
+                    p.volume = v0
+                }
+                SleepTimer.cancel()
+            }
+        }
 
         val openApp = PendingIntent.getActivity(
             this, 1,
@@ -67,6 +122,10 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        scope.cancel()
+        fx?.release()
+        fx = null
+        SleepTimer.cancel()
         session?.run {
             player.release()
             release()
