@@ -654,6 +654,8 @@ object YtDlp {
             .substringBefore("; please report this issue").trim()
         return when {
             needsLogin(text) -> "Giriş gerekli. Aşağıdaki butonla bir kez giriş yapıp tekrar dene. ($short)"
+            "unable to access the Reddit API" in text || "blocked by network security" in text ->
+                "Reddit bu internet bağlantısını (IP adresini) engelliyor. VPN / tünel uygulaması açıksa kapatıp tekrar deneyin ya da mobil veri ↔ Wi-Fi değiştirin."
             "Unsupported URL" in text -> "Bu bağlantı desteklenmiyor."
             "File name too long" in text || "unable to open for writing" in text ->
                 "Dosya adı çok uzun. Bu sürümde düzeltildi; tekrar deneyin."
