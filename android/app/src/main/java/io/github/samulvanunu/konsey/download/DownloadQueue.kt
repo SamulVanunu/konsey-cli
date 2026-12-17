@@ -54,6 +54,16 @@ object DownloadQueue {
 
     fun nextQueued(): DownloadJob? = _jobs.value.firstOrNull { it.status == JobStatus.QUEUED }
 
+    /** Paralel indirmede iki işçinin aynı işi almaması için sıradakini atomik olarak üstlenir */
+    @Synchronized
+    fun claimNext(): DownloadJob? {
+        val j = nextQueued() ?: return null
+        update(j.id) { it.copy(status = JobStatus.RUNNING, stage = "Konsey ağına bağlanıldı…") }
+        return j
+    }
+
+    val runningCount: Int get() = _jobs.value.count { it.status == JobStatus.RUNNING || it.status == JobStatus.PROCESSING }
+
     fun update(id: String, transform: (DownloadJob) -> DownloadJob) {
         _jobs.update { list -> list.map { if (it.id == id) transform(it) else it } }
     }

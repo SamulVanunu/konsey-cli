@@ -60,11 +60,21 @@ class DownloadService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun processQueue() {
-        while (true) {
-            val job = DownloadQueue.nextQueued() ?: break
-            runJob(job.id)
-        }
+    private suspend fun processQueue() {
+        // Aynı anda en fazla N indirme; her işçi sıradan bir iş alır, bitince sonrakine geçer
+        do {
+            val n = Storage.settings.value.parallelJobs.coerceIn(1, 4)
+            kotlinx.coroutines.coroutineScope {
+                repeat(n) {
+                    launch {
+                        while (true) {
+                            val job = DownloadQueue.claimNext() ?: break
+                            runJob(job.id)
+                        }
+                    }
+                }
+            }
+        } while (DownloadQueue.nextQueued() != null)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -99,6 +109,7 @@ class DownloadService : Service() {
         } else null
 
         try {
+            val usedFast = settings.fastMode && YtDlp.aria2Ready && !job.isLive
             val request = YtDlp.buildRequest(this, job, settings, dir)
             KLog.i("İndirme", "Başladı: ${job.title} · ${job.url}${if (job.isLive) " · canlı" else ""}")
             KLog.jobStart(id, job.title, job.url, runCatching { request.buildCommand().joinToString(" ") }.getOrDefault("?"))
@@ -108,6 +119,15 @@ class DownloadService : Service() {
                 when {
                     // Canlı kayıt kullanıcı tarafından durdurulduysa elde edilen kısım kaydedilir
                     DownloadQueue.get(id)?.stopRequested == true -> Unit
+                    // Hızlı indirici (aria2c) bu sitede sorun çıkardıysa normal indiriciyle bir kez daha
+                    usedFast && DownloadQueue.get(id)?.status != JobStatus.CANCELED && !YtDlp.needsLogin(YtDlp.rawError(t)) -> {
+                        dir.deleteRecursively()
+                        KLog.w("İndirme", "Hızlı indirici başarısız, normal indiriciyle yeniden: ${YtDlp.rawError(t)}")
+                        KLog.jobLine(id, "[KONSEY] Hızlı indirme başarısız → normal indiriciyle yeniden deneniyor")
+                        DownloadQueue.update(id) { it.copy(stage = "Normal indiriciyle yeniden deneniyor…", percent = 0f) }
+                        val retry = YtDlp.buildRequest(this, job, settings, dir, fast = false)
+                        YtDlp.execute(retry, id) { p -> onProgress(id, job.title, p) }
+                    }
                     // TikTok: çerezsiz olmadıysa giriş çerezi + tarayıcı kimliğiyle bir kez daha dene
                     DownloadQueue.get(id)?.status != JobStatus.CANCELED && YtDlp.shouldRetryWithCookies(this, job.url, t) -> {
                         dir.deleteRecursively()
@@ -268,7 +288,9 @@ class DownloadService : Service() {
 
     private fun notify(title: String, text: String, percent: Float, indeterminate: Boolean) {
         runCatching {
-            NotificationManagerCompat.from(this).notify(NOTIF_PROGRESS, progressNotification(title, text, percent, indeterminate))
+            val running = DownloadQueue.runningCount
+            val (t, x) = if (running > 1) "$running indirme sürüyor" to "$title · $text" else title to text
+            NotificationManagerCompat.from(this).notify(NOTIF_PROGRESS, progressNotification(t, x, percent, indeterminate))
         }
     }
 

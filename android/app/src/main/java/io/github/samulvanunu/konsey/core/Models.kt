@@ -111,6 +111,12 @@ data class KonseySettings(
     val wifiOnly: Boolean = false,
     /** Ayrıntılı kayıt: yt-dlp'nin tüm çıktısı (ilerleme dahil) ve --verbose */
     val verboseLog: Boolean = false,
+    /** Hızlı indirme: aria2c ile dosyayı parçalara bölüp çoklu bağlantıyla indir */
+    val fastMode: Boolean = true,
+    /** Parçalı (HLS/DASH) videolarda aynı anda indirilecek parça sayısı */
+    val fragments: Int = 8,
+    /** Aynı anda kaç indirme çalışsın */
+    val parallelJobs: Int = 2,
     /** Ekolayzer ön ayarı: normal / bass / vocal / treble / night / rock */
     val eqPreset: String = "normal",
     /** Ses yükseltme (milibel, 0–1200) */

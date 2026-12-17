@@ -31,6 +31,11 @@ object YtDlp {
     var ready: Boolean = false
         private set
 
+    /** Hızlı indirici (aria2c) kullanılabilir mi */
+    @Volatile
+    var aria2Ready: Boolean = false
+        private set
+
     private val initLatch = CountDownLatch(1)
 
     /** İlk açılışta Python/yt-dlp paketleri açılır; arka planda çağrılmalı. */
@@ -38,6 +43,9 @@ object YtDlp {
         try {
             YoutubeDL.getInstance().init(context)
             FFmpeg.getInstance().init(context)
+            aria2Ready = runCatching { com.yausername.aria2c.Aria2c.getInstance().init(context) }
+                .onFailure { KLog.w("Motor", "aria2c başlatılamadı, normal indirici kullanılacak: ${it.message}") }
+                .isSuccess
             ready = true
             KLog.i("Motor", "Hazır · yt-dlp ${runCatching { YoutubeDL.getInstance().version(context) }.getOrNull() ?: "?"}")
         } catch (e: Exception) {
@@ -346,6 +354,7 @@ object YtDlp {
         settings: KonseySettings,
         outDir: File,
         withCookies: Boolean? = null,
+        fast: Boolean = settings.fastMode && aria2Ready,
     ): YoutubeDLRequest {
         outDir.mkdirs()
         val req = baseRequest(job.url, context, withCookies)
@@ -373,6 +382,21 @@ object YtDlp {
 
         val q = job.quality
         val ex = job.extras
+
+        // ---------- Hız ----------
+        // aria2c: dosyayı parçalara bölüp 16 bağlantıyla indirir (SnapTube gibi uygulamaların yaptığı).
+        // Kapalıysa yt-dlp'nin kendi indiricisi parçalı videolarda birden çok parçayı aynı anda çeker.
+        if (!job.isLive) {
+            if (fast) {
+                req.addOption("--downloader", "libaria2c.so")
+                // yt-dlp zaten -x16 -s16 verir; küçük dosyalar da bölünsün diye parça boyutunu düşür
+                req.addOption("--downloader-args", "aria2c:-k1M")
+            } else {
+                req.addOption("--concurrent-fragments", settings.fragments.coerceIn(1, 16).toString())
+                // YouTube tek bağlantıyı yavaşlatır; 10 MB'lık parçalar halinde istemek bunu aşar
+                req.addOption("--http-chunk-size", "10M")
+            }
+        }
 
         // ---------- Canlı yayın kaydı ----------
         // Yerel HLS indirici + MPEG-TS: istediğin an durdurulabilir, yarım dosya bile oynatılabilir.
@@ -445,6 +469,18 @@ object YtDlp {
         val meta: List<String>? = null,
     )
 
+    /** aria2c özet satırı: "[#2089b0 4.0MiB/33.2MiB(12%) CN:16 DL:2.1MiB ETA:14s]" */
+    private val ariaRegex = Regex("""\[#\w+\s+([\d.]+\w+)/([\d.]+\w+)\((\d+)%\).*?DL:([\d.]+\w+)(?:\s+ETA:(\w+))?""")
+
+    private fun ariaEta(s: String): Long {
+        var total = 0L
+        Regex("""(\d+)([hms])""").findAll(s).forEach { m ->
+            val n = m.groupValues[1].toLong()
+            total += when (m.groupValues[2]) { "h" -> n * 3600; "m" -> n * 60; else -> n }
+        }
+        return total
+    }
+
     /** Canlı kayıt satırı: "[download]   12.34MiB at  1.20MiB/s (00:01:23)" */
     private val liveRegex = Regex("""^\[download]\s+~?\s*([\d.]+\s*[KMGT]?i?B)\s+at\s+.*?\((\d{1,2}:\d{2}(?::\d{2})?)\)""")
 
@@ -463,7 +499,8 @@ object YtDlp {
                 line.startsWith("[SponsorBlock]") || line.startsWith("[ModifyChapters]") -> "SponsorBlock kesimleri uygulanıyor…"
                 else -> null
             }
-            val speed = speedRegex.find(line)?.groupValues?.get(1)?.replace(" ", "") ?: ""
+            val aria = ariaRegex.find(line)
+            val speed = aria?.groupValues?.get(4) ?: speedRegex.find(line)?.groupValues?.get(1)?.replace(" ", "") ?: ""
             val live = liveRegex.find(line.trim())
             KLog.jobLine(processId, line)
             val meta = line.trim().takeIf { it.startsWith(META_MARK) }?.removePrefix(META_MARK)?.split(SEP)?.let { parts ->
@@ -471,7 +508,10 @@ object YtDlp {
             }
             onProgress(
                 Progress(
-                    percent, eta, speed, stage,
+                    aria?.groupValues?.get(3)?.toFloatOrNull() ?: percent,
+                    aria?.groupValues?.get(5)?.let { ariaEta(it) } ?: eta,
+                    if (aria != null) "$speed/s" else speed,
+                    stage,
                     liveSize = live?.groupValues?.get(1)?.replace(" ", "") ?: "",
                     liveElapsed = live?.groupValues?.get(2) ?: "",
                     meta = meta,
