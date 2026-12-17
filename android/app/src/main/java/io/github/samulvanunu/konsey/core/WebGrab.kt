@@ -65,6 +65,15 @@ object WebGrab {
         }
         val url = runCatching { YtDlp.resolveShareLink(rawUrl) }.getOrDefault(rawUrl)
         val site = Format.platformName(null, url)
+        // Bağlantı zaten bir video dosyasıysa sayfa açmaya gerek yok
+        val path = runCatching { android.net.Uri.parse(url).path.orEmpty() }.getOrDefault("")
+        if (mediaUrl.containsMatchIn(path)) {
+            val name = path.substringAfterLast('/').substringBeforeLast('.').ifBlank { "Video" }
+            return Media(
+                name, "", "", listOf(url), isHls = path.endsWith(".m3u8", true), width = 0, height = 0, duration = 0.0,
+                pageUrl = url, userAgent = mobileUa(context), site = site,
+            )
+        }
         KLog.i("Yedek", "$site: sayfa tarayıcıda açılıyor · $url")
         val ua = mobileUa(context)
         val r = withTimeoutOrNull(40_000) {
@@ -76,7 +85,10 @@ object WebGrab {
         }
         val ranked = r.candidates.sortedByDescending { it.second }.map { it.first }.distinct()
         val hls = ranked.first().contains(".m3u8")
-        val title = r.title.replace(Regex("\\s+"), " ").trim().take(120).ifBlank { "$site videosu" }
+        // Hata sayfasının başlığı ("429 Too Many Requests", "403 Forbidden"…) video adı olmasın
+        val rawTitle = r.title.replace(Regex("\\s+"), " ").trim()
+        val errorTitle = Regex("""^\d{3}\b|too many requests|forbidden|not found|access denied|just a moment""", RegexOption.IGNORE_CASE)
+        val title = rawTitle.takeUnless { errorTitle.containsMatchIn(it) }.orEmpty().take(120).ifBlank { "$site videosu" }
         KLog.i("Yedek", "$site: ${ranked.size} video adresi bulundu · ilk: ${ranked.first().take(120)}")
         return Media(
             title, "", r.thumb, if (hls) ranked.take(1) else ranked.filterNot { it.contains(".m3u8") }.take(5),

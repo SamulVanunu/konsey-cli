@@ -194,7 +194,8 @@ object YtDlp {
         val data = try {
             dumpJson(context, url, listOf("--flat-playlist"))
         } catch (t: Throwable) {
-            if (t is kotlinx.coroutines.CancellationException || !WebGrab.eligible(url)) throw t
+            // Vazgeç / zaman aşımıyla durdurulduysa yedek yöntemi başlatma
+            if (t is kotlinx.coroutines.CancellationException || t is YoutubeDL.CanceledException || !WebGrab.eligible(url)) throw t
             // Site yt-dlp'yi engelledi / desteklenmiyor: sayfayı telefonun tarayıcı motoruyla oku
             KLog.w("Yedek", "yt-dlp başarısız (${rawError(t)}), tarayıcı yöntemi deneniyor")
             val w = WebGrab.extract(context, url) ?: throw t
