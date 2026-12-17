@@ -110,10 +110,19 @@ fun DownloadsScreen(vm: MainViewModel) {
                             onClick = if (ok) ({ vm.play(job.title, job.files, job.uris, job.thumbnail, job.platform) }) else null,
                             trailing = if (!ok) {
                                 {
-                                    io.github.samulvanunu.konsey.ui.components.SquareIconButton(
-                                        KIcons.Retry, "Tekrar dene", onClick = { DownloadQueue.retry(context, job.id) },
-                                        background = Color.Transparent, borderColor = null,
-                                    )
+                                    Row {
+                                        io.github.samulvanunu.konsey.ui.components.SquareIconButton(
+                                            KIcons.Share, "Kaydı paylaş",
+                                            onClick = {
+                                                if (!io.github.samulvanunu.konsey.core.KLog.share(context, "job", job.id)) vm.toast("Bu işin kaydı bulunamadı.")
+                                            },
+                                            background = Color.Transparent, borderColor = null,
+                                        )
+                                        io.github.samulvanunu.konsey.ui.components.SquareIconButton(
+                                            KIcons.Retry, "Tekrar dene", onClick = { DownloadQueue.retry(context, job.id) },
+                                            background = Color.Transparent, borderColor = null,
+                                        )
+                                    }
                                 }
                             } else null,
                         )
@@ -122,7 +131,7 @@ fun DownloadsScreen(vm: MainViewModel) {
                 if (tab == 1) {
                     item {
                         MonoLabel(
-                            "Dosyalar: Download/KONSEY · Sesler: Music/KONSEY",
+                            "Dosyalar: Download/KONSEY · Canlı: Download/KONSEY/Canlı/<Kanal> · Sesler: Music/KONSEY",
                             modifier = Modifier.padding(top = 4.dp),
                         )
                     }

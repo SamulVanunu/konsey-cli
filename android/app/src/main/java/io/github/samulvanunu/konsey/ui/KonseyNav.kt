@@ -35,6 +35,9 @@ import io.github.samulvanunu.konsey.ui.components.BottomBar
 import io.github.samulvanunu.konsey.ui.components.KType
 import io.github.samulvanunu.konsey.ui.components.Tab
 import io.github.samulvanunu.konsey.ui.screens.BulkScreen
+import io.github.samulvanunu.konsey.ui.screens.CrashReportDialog
+import io.github.samulvanunu.konsey.ui.screens.LiveScreen
+import io.github.samulvanunu.konsey.ui.screens.LogsScreen
 import io.github.samulvanunu.konsey.ui.screens.DownloadsScreen
 import io.github.samulvanunu.konsey.ui.screens.ExtrasScreen
 import io.github.samulvanunu.konsey.ui.screens.FormatScreen
@@ -61,6 +64,8 @@ object Routes {
     const val LOGIN = "login/{site}"
     const val PLAYER = "player"
     const val BULK = "bulk"
+    const val LIVE = "live"
+    const val LOGS = "logs"
     fun login(site: String) = "login/$site"
 }
 
@@ -99,6 +104,7 @@ fun KonseyNav(vm: MainViewModel, openRoute: MutableStateFlow<String?>) {
             }
         }
         LaunchedEffect(Unit) { vm.message.collect { snack.showSnackbar(it) } }
+        CrashReportDialog()
         // Soğuk açılışta paylaşılan çoklu bağlantı (gezinme hazır olmadan gelmiş olabilir)
         LaunchedEffect(Unit) {
             if (vm.bulkText.value.isNotEmpty()) nav.navigate(Routes.BULK) { launchSingleTop = true }
@@ -138,11 +144,11 @@ fun KonseyNav(vm: MainViewModel, openRoute: MutableStateFlow<String?>) {
             Column(Modifier.fillMaxSize().then(if (onPlayer) Modifier else Modifier.statusBarsPadding())) {
                 Box(Modifier.weight(1f).imePadding()) {
                     NavHost(nav, startDestination = Tab.HOME.route) {
-                        composable(Tab.HOME.route) { HomeScreen(vm, onLogin = { nav.navigate(Routes.login(it)) }) }
+                        composable(Tab.HOME.route) { HomeScreen(vm, onLogin = { nav.navigate(Routes.login(it)) }, onLive = { nav.navigate(Routes.LIVE) { launchSingleTop = true } }) }
                         composable(Tab.DOWNLOADS.route) { DownloadsScreen(vm) }
-                        composable(Tab.LIBRARY.route) { LibraryScreen(vm) }
+                        composable(Tab.LIBRARY.route) { LibraryScreen(vm, onLive = { nav.navigate(Routes.LIVE) { launchSingleTop = true } }) }
                         composable(Tab.HISTORY.route) { HistoryScreen(vm) }
-                        composable(Tab.SETTINGS.route) { SettingsScreen(vm, onLogin = { nav.navigate(Routes.login(it)) }) }
+                        composable(Tab.SETTINGS.route) { SettingsScreen(vm, onLogin = { nav.navigate(Routes.login(it)) }, onLogs = { nav.navigate(Routes.LOGS) { launchSingleTop = true } }) }
                         composable(Routes.FORMAT) {
                             FormatScreen(
                                 vm,
@@ -153,6 +159,8 @@ fun KonseyNav(vm: MainViewModel, openRoute: MutableStateFlow<String?>) {
                         composable(Routes.EXTRAS) { ExtrasScreen(vm, onBack = { nav.popBackStack() }) }
                         composable(Routes.PLAYLIST) { PlaylistScreen(vm, onBack = { nav.popBackStack() }) }
                         composable(Routes.BULK) { BulkScreen(vm, onBack = { nav.popBackStack() }) }
+                        composable(Routes.LIVE) { LiveScreen(vm, onBack = { nav.popBackStack() }) }
+                        composable(Routes.LOGS) { LogsScreen(vm, onBack = { nav.popBackStack() }) }
                         composable(Routes.PLAYER) {
                             PlayerScreen(vm, controller, playerState, onBack = {
                                 if (!nav.popBackStack()) nav.navigate(Tab.HOME.route)

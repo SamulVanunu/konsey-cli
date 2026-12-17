@@ -64,7 +64,7 @@ import io.github.samulvanunu.konsey.ui.theme.KonseyFonts
 import io.github.samulvanunu.konsey.ui.theme.Palettes
 
 @Composable
-fun SettingsScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
+fun SettingsScreen(vm: MainViewModel, onLogin: (String) -> Unit, onLogs: () -> Unit = {}) {
     val c = K.c
     val context = LocalContext.current
     val s by Storage.settings.collectAsStateWithLifecycle()
@@ -358,6 +358,7 @@ fun SettingsScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
                     if (BackgroundHelp.isXiaomi) {
                         ActionRow("Otomatik başlatma (Xiaomi)", "Aç", showDivider = true) { BackgroundHelp.openAutostart(context) }
                     }
+                    ActionRow("Kayıtlar (sorun giderme)", "Aç", showDivider = true) { onLogs() }
                     ActionRow("Bildirim testi", "Gönder", showDivider = false) {
                         if (!BackgroundHelp.testNotification(context)) vm.toast("Bildirimler kapalı görünüyor. Uygulama bilgilerinden açın.")
                     }

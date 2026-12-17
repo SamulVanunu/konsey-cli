@@ -3,6 +3,7 @@ package io.github.samulvanunu.konsey.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.samulvanunu.konsey.core.KLog
 import io.github.samulvanunu.konsey.core.AppUpdater
 import io.github.samulvanunu.konsey.core.HistoryEntry
 import io.github.samulvanunu.konsey.core.LiveItem
@@ -219,6 +220,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (t: Throwable) {
                 val raw = YtDlp.rawError(t)
+                KLog.e("Analiz", "${if (timedOut) "Zaman aşımı" else "Hata"}: $url · $raw")
+                if (KLog.verbose) KLog.d("Analiz", (t.message ?: t.toString()).take(8000))
                 _probe.value = if (timedOut) {
                     ProbeState.Error(url, "Zaman aşımı: site ${PROBE_TIMEOUT_MS / 1000} saniyede yanıt vermedi. Tekrar deneyin.", raw, null)
                 } else {
@@ -370,6 +373,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 liveUpcoming = info.liveStatus == "is_upcoming",
             ),
             isLive = true,
+            channel = info.uploader,
         )
         finishFlow()
     }
@@ -407,6 +411,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 saveThumbnail = f.saveThumbnail,
                 sponsorBlock = f.sponsorBlock,
             ),
+            // Bitmiş YouTube canlı yayınları da Canlı/<Kanal> klasörüne
+            channel = if (info.liveStatus == "was_live" || info.liveStatus == "post_live") info.uploader.ifBlank { "Diğer" } else "",
         )
         finishFlow()
     }
@@ -559,8 +565,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val msg = try {
                 YtDlp.update(getApplication(), Storage.settings.value.nightlyEngine)
             } catch (t: Throwable) {
+                KLog.e("Motor", "Güncelleme başarısız", t)
                 "Güncelleme başarısız: ${YtDlp.cleanError(t)}"
             }
+            KLog.i("Motor", msg)
             _updating.value = false
             refreshEngineVersion()
             _message.emit(msg)

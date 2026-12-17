@@ -26,6 +26,8 @@ KONSEY CLI'ın yerel Android uygulaması. Jetpack Compose ile yazıldı. İndirm
 | — | **Kitaplık**: indirilen tüm video ve müzikler; filtre, sıralama, hepsini/karışık çal, sıraya ekle, sil |
 | — | **Çalma listeleri**: Kitaplık'ta kendi listelerini oluştur, sırala, çal |
 | — | **Uyku zamanlayıcısı** (15–90 dk ya da parça bitince) ve **ses ayarları**: ekolayzer ön ayarları, bas güçlendirme, ses yükseltme |
+| — | **Canlı kayıt klasörleri**: YouTube canlı yayın kayıtları `Download/KONSEY/Canlı/<Kanal adı>` klasörüne; Kitaplık'ta **Canlı** filtresi ve ayrı **Canlı ekranı** (izleme listesi + kanal kanal kayıtlar) |
+| — | **Kayıtlar (log)**: Ayarlar → Arka plan → Kayıtlar; paylaş / kopyala / temizle, ayrıntılı mod, hata kartında iş kaydını paylaş, çökme raporu |
 | — | **Ana ekran widget'ı**: tek dokunuşla panodan indir, Kitaplık, son indirmeler |
 | — | **Açık tema** (Koyu / Açık / Sistem) ve **Arka plan** tanılama (son denetim, pil kısıtlaması, Xiaomi otomatik başlatma, bildirim testi) |
 | — | **Uygulama güncellemesi**: GitHub Releases'teki yeni `mobile-v…` sürümünü bulur, cihaza uygun APK'yı indirip kurar |

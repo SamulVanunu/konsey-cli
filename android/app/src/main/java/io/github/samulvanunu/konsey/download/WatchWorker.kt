@@ -13,6 +13,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.github.samulvanunu.konsey.MainActivity
+import io.github.samulvanunu.konsey.core.KLog
 import io.github.samulvanunu.konsey.core.AppUpdater
 import io.github.samulvanunu.konsey.core.LiveWatch
 import io.github.samulvanunu.konsey.core.Storage
@@ -30,14 +31,18 @@ class WatchWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
         Storage.markWorkerRun()
+        KLog.d("Arka plan", "Denetim çalıştı")
         runCatching {
             if (LiveWatch.items.value.any { !it.isEnded }) LiveWatch.checkAll(ctx)
-        }
+        }.onFailure { KLog.w("Arka plan", "Canlı denetimi başarısız: ${it.message}") }
         runCatching {
             AppUpdater.autoCheck(ctx, intervalMs = 60L * 60 * 1000) // arka planda saatte bir
             val state = AppUpdater.state.value
-            if (state is AppUpdater.State.Available) notifyUpdate(ctx, state.release)
-        }
+            if (state is AppUpdater.State.Available) {
+                KLog.i("Arka plan", "Yeni sürüm bulundu: ${state.release.version}")
+                notifyUpdate(ctx, state.release)
+            }
+        }.onFailure { KLog.w("Arka plan", "Sürüm denetimi başarısız: ${it.message}") }
         Result.success()
     }
 

@@ -102,6 +102,7 @@ object AppUpdater {
                 else -> State.Available(release)
             }
         } catch (t: Throwable) {
+            KLog.w("Güncelleme", "Sürüm denetimi başarısız: ${t.message ?: t}")
             if (manual) State.Error("Güncelleme kontrol edilemedi: ${t.message ?: t}") else State.Idle
         }
         _state.value = result
@@ -182,6 +183,7 @@ object AppUpdater {
             _state.value = State.Ready(release, target)
             withContext(Dispatchers.Main) { install(context, target) }
         } catch (t: Throwable) {
+            KLog.e("Güncelleme", "APK indirilemedi", t)
             target.delete()
             _state.value = State.Error("İndirme başarısız: ${t.message ?: t}")
         }

@@ -65,6 +65,7 @@ object Storage {
             liveNotifications = p.getBoolean("liveNotifications", d.liveNotifications),
             appearance = p.getString("appearance", d.appearance) ?: d.appearance,
             wifiOnly = p.getBoolean("wifiOnly", d.wifiOnly),
+            verboseLog = p.getBoolean("verboseLog", d.verboseLog),
             eqPreset = p.getString("eqPreset", d.eqPreset) ?: d.eqPreset,
             loudnessMb = p.getInt("loudnessMb", d.loudnessMb),
             bassStrength = p.getInt("bassStrength", d.bassStrength),
@@ -91,6 +92,7 @@ object Storage {
             .putBoolean("liveNotifications", s.liveNotifications)
             .putString("appearance", s.appearance)
             .putBoolean("wifiOnly", s.wifiOnly)
+            .putBoolean("verboseLog", s.verboseLog)
             .putString("eqPreset", s.eqPreset)
             .putInt("loudnessMb", s.loudnessMb)
             .putInt("bassStrength", s.bassStrength)
@@ -324,6 +326,8 @@ object Storage {
                 uris = o.optJSONArray("uris")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(),
                 thumbnail = o.optString("thumbnail", ""),
                 inHistory = o.optBoolean("inHistory", true),
+                live = o.optBoolean("live", false),
+                channel = o.optString("channel", ""),
             )
         }
     }.getOrDefault(emptyList())
@@ -431,6 +435,8 @@ object Storage {
                         files = listOf("$rel/$name"),
                         uris = listOf(android.content.ContentUris.withAppendedId(collection, id).toString()),
                         inHistory = false,
+                        live = "/$LIVE_FOLDER/" in "$rel/",
+                        channel = if ("/$LIVE_FOLDER/" in "$rel/") "$rel/".substringAfter("/$LIVE_FOLDER/").substringBefore('/') else "",
                     )
                 }
             }
@@ -463,6 +469,8 @@ object Storage {
                     .put("uris", JSONArray(h.uris))
                     .put("thumbnail", h.thumbnail)
                     .put("inHistory", h.inHistory)
+                    .put("live", h.live)
+                    .put("channel", h.channel)
             )
         }
         runCatching { historyFile().writeText(arr.toString()) }
@@ -479,7 +487,18 @@ object Storage {
      * sonra bitmiş dosyalar Download/KONSEY (ses ise Music/KONSEY) altına kopyalanır.
      * Döndürülen değer: (kullanıcıya gösterilecek göreli yol, oynatıcı için içerik adresi) çiftleri.
      */
-    fun exportJobFiles(context: Context, srcDir: File): List<Pair<String, String>> {
+    const val LIVE_FOLDER = "Canlı"
+
+    private val unsafeChars = Regex("[\\\\/:*?\"<>|\\p{Cntrl}]")
+
+    /** Klasör adı olarak güvenli kanal adı */
+    fun safeFolder(name: String): String =
+        name.replace(unsafeChars, " ").replace(Regex("\\s+"), " ").trim().trim('.').take(60).trim().ifBlank { "Diğer" }
+
+    /** Canlı kayıtların alt klasörü: Canlı/<Kanal> */
+    fun liveSubFolder(channel: String) = "$LIVE_FOLDER/${safeFolder(channel)}"
+
+    fun exportJobFiles(context: Context, srcDir: File, subFolder: String = ""): List<Pair<String, String>> {
         val settings = _settings.value
         val result = mutableListOf<Pair<String, String>>()
         srcDir.walkTopDown()
@@ -489,7 +508,7 @@ object Storage {
                 val rel = file.relativeTo(srcDir).parent.orEmpty()
                 val isAudio = file.extension.lowercase() in audioExt
                 val base = if (isAudio && settings.audioToMusic) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_DOWNLOADS
-                val relDir = listOf(base, FOLDER, rel).filter { it.isNotEmpty() }.joinToString("/")
+                val relDir = listOf(base, FOLDER, subFolder, rel).filter { it.isNotEmpty() }.joinToString("/")
                 val uri = copyToPublic(context, file, relDir, isAudio)
                 if (uri != null) result += "$relDir/${file.name}" to uri
             }
@@ -499,6 +518,7 @@ object Storage {
 
     private fun mimeOf(f: File): String = when (f.extension.lowercase()) {
         "mp4" -> "video/mp4"
+        "ts" -> "video/mp2t"
         "webm" -> "video/webm"
         "mkv" -> "video/x-matroska"
         "mp3" -> "audio/mpeg"

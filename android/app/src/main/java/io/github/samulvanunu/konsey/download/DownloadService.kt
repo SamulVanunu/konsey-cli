@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import io.github.samulvanunu.konsey.MainActivity
+import io.github.samulvanunu.konsey.core.KLog
 import io.github.samulvanunu.konsey.core.Format
 import io.github.samulvanunu.konsey.core.HistoryEntry
 import io.github.samulvanunu.konsey.core.JobStatus
@@ -99,6 +100,8 @@ class DownloadService : Service() {
 
         try {
             val request = YtDlp.buildRequest(this, job, settings, dir)
+            KLog.i("İndirme", "Başladı: ${job.title} · ${job.url}${if (job.isLive) " · canlı" else ""}")
+            KLog.jobStart(id, job.title, job.url, runCatching { request.buildCommand().joinToString(" ") }.getOrDefault("?"))
             try {
                 YtDlp.execute(request, id) { p -> onProgress(id, job.title, p) }
             } catch (t: Throwable) {
@@ -109,6 +112,8 @@ class DownloadService : Service() {
                     DownloadQueue.get(id)?.status != JobStatus.CANCELED && YtDlp.shouldRetryWithCookies(this, job.url, t) -> {
                         dir.deleteRecursively()
                         DownloadQueue.update(id) { it.copy(stage = "Hesap oturumuyla yeniden deneniyor…") }
+                        KLog.w("İndirme", "Çerezsiz denendi, hesap oturumuyla yeniden deneniyor: ${job.url}")
+                        KLog.jobLine(id, "[KONSEY] İlk deneme başarısız: ${YtDlp.rawError(t)} → hesap oturumuyla yeniden deneniyor")
                         val retry = YtDlp.buildRequest(this, job, settings, dir, withCookies = true)
                         YtDlp.execute(retry, id) { p -> onProgress(id, job.title, p) }
                     }
@@ -124,23 +129,34 @@ class DownloadService : Service() {
             }
 
             if (DownloadQueue.get(id)?.status == JobStatus.CANCELED) {
+                KLog.i("İndirme", "İptal edildi: ${job.title}")
+                KLog.jobEnd(id, ok = false, note = "(iptal)")
                 dir.deleteRecursively()
                 return
             }
             DownloadQueue.update(id) { it.copy(status = JobStatus.PROCESSING, stage = "Dosyalar kaydediliyor…", percent = 100f) }
-            val exported = Storage.exportJobFiles(this, dir)
+            val cur = DownloadQueue.get(id) ?: job
+            val sub = if (cur.isLive || cur.channel.isNotBlank()) Storage.liveSubFolder(cur.channel) else ""
+            val exported = Storage.exportJobFiles(this, dir, sub)
             if (exported.isEmpty()) error("İndirme tamamlandı ama dosya bulunamadı.")
             val files = exported.map { it.first }
             val uris = exported.map { it.second }
 
             DownloadQueue.update(id) { it.copy(status = JobStatus.DONE, files = files, uris = uris, stage = "", speed = "", eta = "") }
             record(id, ok = true, error = null, files = files, uris = uris)
+            KLog.i("İndirme", "Tamamlandı: ${cur.title} → ${files.joinToString()}")
+            KLog.jobEnd(id, ok = true, note = files.joinToString())
             doneNotification(job.title, "[OK] ${files.size} dosya kaydedildi", ok = true)
         } catch (t: Throwable) {
             limitJob?.cancel()
             dir.deleteRecursively()
-            if (DownloadQueue.get(id)?.status == JobStatus.CANCELED) return
+            if (DownloadQueue.get(id)?.status == JobStatus.CANCELED) {
+                KLog.jobEnd(id, ok = false, note = "(iptal)")
+                return
+            }
             val msg = YtDlp.cleanError(t)
+            KLog.e("İndirme", "Hata: ${job.title} · ${job.url} · ${YtDlp.rawError(t)}")
+            KLog.jobEnd(id, ok = false, error = t)
             DownloadQueue.update(id) { it.copy(status = JobStatus.FAILED, error = msg, stage = "") }
             record(id, ok = false, error = msg, files = emptyList())
             doneNotification(job.title, "[HATA] $msg", ok = false)
@@ -148,15 +164,18 @@ class DownloadService : Service() {
     }
 
     private fun onProgress(id: String, title: String, p: YtDlp.Progress) {
-                p.meta?.let { (t, thumb, site) ->
+                p.meta?.let { m ->
+                    val (t, thumb, site, ch) = m
                     DownloadQueue.update(id) { j ->
-                        if (!j.titlePending || t.isBlank()) j
-                        else j.copy(
+                        var n = j
+                        if (j.isLive && ch.isNotBlank() && j.channel.isBlank()) n = n.copy(channel = ch)
+                        if (j.titlePending && t.isNotBlank()) n = n.copy(
                             title = t,
                             thumbnail = thumb.takeIf { it.startsWith("http") } ?: j.thumbnail,
                             platform = Format.platformName(site, j.url),
                             titlePending = false,
                         )
+                        n
                     }
                     return
                 }
@@ -218,6 +237,8 @@ class DownloadService : Service() {
                 files = files,
                 uris = uris,
                 thumbnail = j.thumbnail,
+                live = j.isLive || j.channel.isNotBlank(),
+                channel = j.channel,
             )
         )
     }
