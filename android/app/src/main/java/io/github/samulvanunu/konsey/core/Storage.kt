@@ -213,8 +213,8 @@ object Storage {
         return loginSites.firstOrNull { site -> site.domains.any { h == it || h.endsWith(".$it") } }
     }
 
-    /** Sitenin oturum çerezi WebView'de gerçekten var mı (giriş yapılmış mı) */
-    fun hasSession(site: LoginSite): Boolean = runCatching {
+    /** Sitenin oturum çerezi WebView'de gerçekten var mı */
+    private fun webViewHasSession(site: LoginSite): Boolean = runCatching {
         val cm = android.webkit.CookieManager.getInstance()
         site.domains.any { domain ->
             val raw = cm.getCookie("https://www.$domain") ?: cm.getCookie("https://$domain") ?: ""
@@ -223,17 +223,64 @@ object Storage {
         }
     }.getOrDefault(false)
 
+    /** cookies.txt'deki bir satır: (alan adı, ad, değer, bitiş) */
+    private data class CookieLine(val raw: String, val domain: String, val name: String, val value: String, val expiry: Long)
+
+    private fun readCookieLines(): List<CookieLine> = runCatching {
+        val f = File(appContext.filesDir, "cookies.txt")
+        if (!f.exists()) return emptyList()
+        f.readLines().mapNotNull { line ->
+            if (line.isBlank() || (line.startsWith("#") && !line.startsWith("#HttpOnly_"))) return@mapNotNull null
+            val p = line.split('\t')
+            if (p.size < 7) return@mapNotNull null
+            CookieLine(line, p[0].removePrefix("#HttpOnly_").trimStart('.').lowercase(), p[5], p[6], p[4].toLongOrNull() ?: 0L)
+        }
+    }.getOrDefault(emptyList())
+
+    private fun CookieLine.belongsTo(site: LoginSite) = site.domains.any { domain == it || domain.endsWith(".$it") }
+    private fun CookieLine.alive() = expiry == 0L || expiry > System.currentTimeMillis() / 1000
+
+    /** Kayıtlı cookies.txt'de bu sitenin geçerli oturum çerezi var mı (yt-dlp bunu kullanır) */
+    private fun fileHasSession(site: LoginSite, lines: List<CookieLine> = readCookieLines()): Boolean =
+        lines.any { it.belongsTo(site) && it.name in site.sessionCookies && it.alive() && it.value.isNotBlank() }
+
+    /** Giriş yapılmış mı: WebView'de ya da kayıtlı çerez dosyasında oturum varsa evet */
+    fun hasSession(site: LoginSite): Boolean = webViewHasSession(site) || fileHasSession(site)
+
+    /**
+     * Güncelleme, MIUI temizleyici vb. WebView çerezlerini silmiş olabilir:
+     * cookies.txt'de oturumu duran siteleri WebView'e geri yükler (giriş ekranı da açık gelsin diye).
+     */
+    private fun restoreWebViewFromFile(lines: List<CookieLine>) {
+        val cm = runCatching { android.webkit.CookieManager.getInstance() }.getOrNull() ?: return
+        var restored = 0
+        loginSites.filter { !webViewHasSession(it) && fileHasSession(it, lines) }.forEach { site ->
+            lines.filter { it.belongsTo(site) && it.alive() }.forEach { c ->
+                val exp = if (c.expiry > 0) "; Max-Age=${c.expiry - System.currentTimeMillis() / 1000}" else ""
+                runCatching { cm.setCookie("https://${c.domain}", "${c.name}=${c.value}; Domain=.${c.domain}; Path=/; Secure$exp") }
+            }
+            restored++
+            KLog.i("Hesap", "${site.label} oturumu kayıtlı çerez dosyasından geri yüklendi")
+        }
+        if (restored > 0) runCatching { cm.flush() }
+    }
+
     /** Gerçekten oturumu olan siteler (Ayarlar'daki "Bağlı" durumu) */
     fun refreshLoginStatus() {
-        val connected = loginSites.filter { hasSession(it) }.map { it.id }.toSet()
-        if (connected != _settings.value.loggedInSites) updateSettings { it.copy(loggedInSites = connected) }
+        val lines = readCookieLines()
+        restoreWebViewFromFile(lines)
+        val connected = loginSites.filter { webViewHasSession(it) || fileHasSession(it, lines) }.map { it.id }.toSet()
+        if (connected != _settings.value.loggedInSites) {
+            KLog.i("Hesap", "Bağlı hesaplar: ${connected.ifEmpty { setOf("yok") }.joinToString()}")
+            updateSettings { it.copy(loggedInSites = connected) }
+        }
     }
 
     /** Giriş yapılan WebView'in kimliği: TikTok çerezleri yalnızca bununla birlikte kabul ediyor */
     fun saveUserAgent(ua: String) { prefs().edit().putString("webviewUserAgent", ua).apply() }
     fun userAgent(): String? = prefs().getString("webviewUserAgent", null)
 
-    fun saveWebViewCookies(context: Context, markSite: String? = null): Int {
+    fun saveWebViewCookies(context: Context, markSite: String? = null, dropSite: String? = null): Int {
         val cm = android.webkit.CookieManager.getInstance()
         cm.flush()
         val target = File(context.filesDir, "cookies.txt")
@@ -243,11 +290,17 @@ object Storage {
             line.isNotBlank() && !line.startsWith("#") &&
                 allDomains.none { d -> line.substringBefore('\t').trimStart('.').endsWith(d) }
         } else emptyList()
+        // WebView'de oturumu kaybolmuş ama dosyada duran sitelerin satırlarını da koru (çıkış yapılan hariç)
+        val old = readCookieLines()
+        val keptSites = loginSites.filter { it.id != dropSite && !webViewHasSession(it) && fileHasSession(it, old) }
+        val keptSiteLines = old.filter { c -> keptSites.any { c.belongsTo(it) } }.map { it.raw }
+        val keptDomains = keptSites.flatMap { it.domains }.toSet()
 
         val expiry = System.currentTimeMillis() / 1000 + 180L * 24 * 3600
         val lines = mutableListOf<String>()
         loginSites.forEach { site ->
             site.domains.forEach { domain ->
+                if (domain in keptDomains) return@forEach
                 val raw = cm.getCookie("https://www.$domain") ?: cm.getCookie("https://$domain")
                 raw?.split(";")?.map { it.trim() }?.filter { it.contains('=') }?.forEach { pair ->
                     val name = pair.substringBefore('=').trim()
@@ -261,11 +314,12 @@ object Storage {
         val content = buildString {
             appendLine("# Netscape HTTP Cookie File")
             appendLine("# KONSEY Mobil tarafından oluşturuldu")
-            (kept + lines).distinct().forEach { appendLine(it) }
+            (kept + keptSiteLines + lines).distinct().forEach { appendLine(it) }
         }
         target.writeText(content)
         val connected = loginSites.filter { hasSession(it) }.map { it.id }.toSet()
         updateSettings { it.copy(hasCookies = cookiesFile(context) != null, loggedInSites = connected) }
+        KLog.i("Hesap", "Çerezler kaydedildi · bağlı: ${connected.ifEmpty { setOf("yok") }.joinToString()}")
         // Dönüş: bu sitenin oturumu bulunduysa 1, bulunamadıysa 0
         val site = loginSites.firstOrNull { it.id == markSite }
         return if (site == null) lines.size else if (site.id in connected) 1 else 0
@@ -284,7 +338,8 @@ object Storage {
         }
         cm.flush()
         updateSettings { it.copy(loggedInSites = it.loggedInSites - siteId) }
-        saveWebViewCookies(context)
+        saveWebViewCookies(context, dropSite = siteId)
+        KLog.i("Hesap", "${site.label} oturumu kapatıldı")
     }
 
     fun cookiesFile(context: Context): File? =
