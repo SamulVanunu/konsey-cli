@@ -28,6 +28,8 @@ data class VideoInfo(
     val liveStatus: String = "not_live",
     /** Canlı yayını doğrudan izlemek için HLS (m3u8) adresi */
     val hlsUrl: String? = null,
+    /** YouTube: analizde kullanılan hızlı oynatıcı istemcisi (indirmede de aynısı kullanılır) */
+    val ytClient: String = "",
 ) {
     val platform: String get() = Format.platformName(extractor, webpageUrl)
     val isLive: Boolean get() = liveStatus == "is_live" || liveStatus == "is_upcoming"
@@ -180,6 +182,8 @@ data class DownloadJob(
     val titlePending: Boolean = false,
     /** Kanal / yükleyen (canlı kayıt klasörü için) */
     val channel: String = "",
+    /** YouTube hızlı istemcisi ("" = yt-dlp varsayılanı) */
+    val ytClient: String = "",
 ) {
     val detail: String
         get() = buildList {

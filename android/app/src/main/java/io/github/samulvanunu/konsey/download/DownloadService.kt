@@ -122,6 +122,15 @@ class DownloadService : Service() {
                     when {
                         // Canlı kayıt kullanıcı tarafından durdurulduysa elde edilen kısım kaydedilir
                         DownloadQueue.get(id)?.stopRequested == true -> Unit
+                        // YouTube hızlı istemcisi indirmede reddedildiyse normal doğrulamayla bir kez daha
+                        job.ytClient.isNotBlank() && DownloadQueue.get(id)?.status != JobStatus.CANCELED -> {
+                            dir.deleteRecursively()
+                            KLog.w("YouTube", "Hızlı istemciyle indirilemedi (${YtDlp.rawError(t)}), normal doğrulamayla yeniden")
+                            KLog.jobLine(id, "[KONSEY] Hızlı YouTube istemcisi başarısız → normal doğrulamayla yeniden deneniyor")
+                            DownloadQueue.update(id) { it.copy(stage = "YouTube doğrulaması yapılıyor…", percent = 0f, ytClient = "") }
+                            val retry = YtDlp.buildRequest(this, job.copy(ytClient = ""), settings, dir)
+                            YtDlp.execute(retry, id) { p -> onProgress(id, job.title, p) }
+                        }
                         // Hızlı indirici (aria2c) bu sitede sorun çıkardıysa normal indiriciyle bir kez daha
                         usedFast && DownloadQueue.get(id)?.status != JobStatus.CANCELED && !YtDlp.needsLogin(YtDlp.rawError(t)) -> {
                             dir.deleteRecursively()
