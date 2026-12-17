@@ -86,7 +86,7 @@ object AppUpdater {
         if (_state.value is State.Downloading) return@withContext _state.value
         _state.value = State.Checking
         val result = try {
-            val conn = http("https://api.github.com/repos/$REPO/releases?per_page=15")
+            val conn = http("https://api.github.com/repos/$REPO/releases?per_page=50")
             val body = try {
                 if (conn.responseCode != 200) error("GitHub yanıtı: HTTP ${conn.responseCode}")
                 conn.inputStream.bufferedReader().readText()
@@ -109,7 +109,9 @@ object AppUpdater {
         result
     }
 
+    /** GitHub listeyi sürüm sırasına göre vermez (ör. 1.0.9, 1.0.10'dan önce gelir): en yüksek sürümü seç */
     private fun latestMobileRelease(arr: JSONArray): Release? {
+        var best: Release? = null
         for (i in 0 until arr.length()) {
             val r = arr.optJSONObject(i) ?: continue
             if (r.optBoolean("draft") || r.optBoolean("prerelease")) continue
@@ -123,7 +125,7 @@ object AppUpdater {
             val pick = Build.SUPPORTED_ABIS.firstNotNullOfOrNull { abi ->
                 apks.firstOrNull { it.optString("name").endsWith("-$abi.apk") }
             } ?: apks.firstOrNull { it.optString("name").contains("universal") } ?: apks.first()
-            return Release(
+            val rel = Release(
                 version = tag.removePrefix("mobile-v"),
                 tag = tag,
                 apkUrl = pick.optString("browser_download_url"),
@@ -132,8 +134,9 @@ object AppUpdater {
                 notes = r.optString("body").take(1500),
                 pageUrl = r.optString("html_url"),
             )
+            if (best == null || isNewer(rel.version, best.version)) best = rel
         }
-        return null
+        return best
     }
 
     fun skip(release: Release) {
