@@ -413,6 +413,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ),
             // Bitmiş YouTube canlı yayınları da Canlı/<Kanal> klasörüne
             channel = if (info.liveStatus == "was_live" || info.liveStatus == "post_live") info.uploader.ifBlank { "Diğer" } else "",
+            ytClient = info.ytClient,
         )
         finishFlow()
     }

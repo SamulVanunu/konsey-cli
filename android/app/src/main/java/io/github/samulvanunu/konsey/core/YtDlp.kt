@@ -114,7 +114,9 @@ object YtDlp {
         ensureReady()
         val req = YoutubeDLRequest(url)
         req.addOption("--no-warnings")
-        req.addOption("--cache-dir", File(context.cacheDir, "ytdlp-cache").absolutePath)
+        // Kalıcı önbellek: YouTube doğrulama (JS) sonuçları burada tutulur; cacheDir'i
+        // telefon temizleyicileri siliyordu ve her seferinde 1 dakikalık çözüm baştan yapılıyordu
+        req.addOption("--cache-dir", File(context.filesDir, "ytdlp-cache").absolutePath)
         val site = Storage.siteForUrl(url)
         val useCookies = withCookies ?: (site?.id != "tiktok")
         val cookies = Storage.cookiesFile(context)
@@ -137,9 +139,18 @@ object YtDlp {
 
     private fun newProbeId(): String = "probe-${System.nanoTime()}".also { currentProbeId = it }
 
-    private fun dumpJson(context: Context, url: String, extra: List<String>): JSONObject {
+    fun isYouTube(url: String): Boolean {
+        val h = runCatching { android.net.Uri.parse(url).host?.lowercase() }.getOrNull() ?: return false
+        return h.endsWith("youtube.com") || h == "youtu.be"
+    }
+
+    /** JavaScript doğrulaması gerektirmeyen YouTube istemcisi: analiz saniyeler sürer */
+    const val FAST_YT_CLIENT = "android_vr"
+
+    private fun dumpJson(context: Context, url: String, extra: List<String>, ytClient: String = ""): JSONObject {
         fun run(withCookies: Boolean?): JSONObject {
             val req = baseRequest(url, context, withCookies)
+            if (ytClient.isNotBlank()) req.addOption("--extractor-args", "youtube:player_client=$ytClient")
             req.addOption("--dump-single-json")
             extra.forEach { req.addOption(it) }
             val out = YoutubeDL.getInstance().execute(req, newProbeId(), null).out
@@ -164,6 +175,22 @@ object YtDlp {
 
     suspend fun probe(context: Context, rawUrl: String): ProbeResult = withContext(Dispatchers.IO) {
         val url = resolveShareLink(rawUrl)
+        // YouTube tek video: önce doğrulama gerektirmeyen hızlı istemciyi dene
+        if (isYouTube(url) && !url.contains("list=") && !url.contains("/playlist") && !url.contains("/@") && !url.contains("/channel/")) {
+            val t0 = System.currentTimeMillis()
+            val fast = runCatching { dumpJson(context, url, listOf("--no-playlist"), FAST_YT_CLIENT) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                .getOrNull()
+            val formats = fast?.optJSONArray("formats")
+            val videoCount = formats?.let { a -> (0 until a.length()).count { i -> (a.optJSONObject(i)?.num("height") ?: 0.0) > 0 } } ?: 0
+            val secs = (System.currentTimeMillis() - t0) / 1000
+            // Yalnızca tek 360p (format 18) dönüyorsa YouTube bu istemciyi kısıtlıyor: normal yola geç
+            if (fast != null && videoCount > 1 && fast.optString("live_status") != "is_live" && fast.optString("live_status") != "is_upcoming") {
+                KLog.i("YouTube", "Hızlı analiz ($FAST_YT_CLIENT) ${secs} sn · $videoCount video formatı")
+                return@withContext ProbeResult.Single(parseVideo(fast, url).copy(ytClient = FAST_YT_CLIENT))
+            }
+            KLog.w("YouTube", "Hızlı analiz kullanılamadı (${secs} sn, $videoCount format), normal doğrulamaya geçiliyor")
+        }
         val data = try {
             dumpJson(context, url, listOf("--flat-playlist"))
         } catch (t: Throwable) {
@@ -331,8 +358,11 @@ object YtDlp {
             val w = f.num("width")?.toInt()
             val vertical = w != null && h > w
             val res = if (vertical) w!! else h
-            val size = f.size() + if (f.str("acodec") == "none") bestAudio else 0L
             val tbr = f.num("tbr") ?: 0.0
+            // Boyut yoksa bit hızı × süreden tahmin et; o da yoksa bilinmiyor (0) — yalnızca ses boyutunu gösterme
+            val dur = info.num("duration") ?: 0.0
+            val videoPart = f.size().takeIf { it > 0 } ?: (tbr * 125 * dur).toLong()
+            val size = if (videoPart <= 0) 0L else videoPart + if (f.str("acodec") == "none") bestAudio else 0L
             val prev = map[res]
             if (prev == null || tbr > prev.tbr) {
                 map[res] = Cand(
@@ -421,6 +451,7 @@ object YtDlp {
     ): YoutubeDLRequest {
         outDir.mkdirs()
         val req = baseRequest(job.url, context, withCookies)
+        if (job.ytClient.isNotBlank()) req.addOption("--extractor-args", "youtube:player_client=${job.ytClient}")
         val template = FilenameTemplates.byId(
             if (job.playlistItems != null && settings.filenameTemplateId == "clean") "playlist_indexed" else settings.filenameTemplateId
         ).template
