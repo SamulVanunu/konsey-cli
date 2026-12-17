@@ -92,7 +92,6 @@ object KIcons {
     val Forward = icon("forward", 1.8f, "M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5")
     val ChevronDown = icon("chevron_down", 2f, "M6 9l6 6 6-6")
     val Moon = icon("moon", 1.8f, "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z")
-    val Sliders = icon("sliders", 1.8f, "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M16 4v4M10 10v4M18 16v4")
     val ChevronUp = icon("chevron_up", 2f, "M6 15l6-6 6 6")
     val ChevronRight = icon("chevron_right", 2f, "M9 6l6 6-6 6")
     val Queue = icon("queue", 1.8f, "M3 6h18M3 12h12M3 18h12M19 14v6M16 17h6")
