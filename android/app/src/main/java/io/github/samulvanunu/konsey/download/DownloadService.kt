@@ -20,6 +20,8 @@ import io.github.samulvanunu.konsey.core.HistoryEntry
 import io.github.samulvanunu.konsey.core.JobStatus
 import io.github.samulvanunu.konsey.core.QualityChoice
 import io.github.samulvanunu.konsey.core.Storage
+import io.github.samulvanunu.konsey.core.TikTokWeb
+import io.github.samulvanunu.konsey.core.DownloadJob
 import io.github.samulvanunu.konsey.core.YtDlp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -114,31 +116,38 @@ class DownloadService : Service() {
             KLog.i("İndirme", "Başladı: ${job.title} · ${job.url}${if (job.isLive) " · canlı" else ""}")
             KLog.jobStart(id, job.title, job.url, runCatching { request.buildCommand().joinToString(" ") }.getOrDefault("?"))
             try {
-                YtDlp.execute(request, id) { p -> onProgress(id, job.title, p) }
-            } catch (t: Throwable) {
-                when {
-                    // Canlı kayıt kullanıcı tarafından durdurulduysa elde edilen kısım kaydedilir
-                    DownloadQueue.get(id)?.stopRequested == true -> Unit
-                    // Hızlı indirici (aria2c) bu sitede sorun çıkardıysa normal indiriciyle bir kez daha
-                    usedFast && DownloadQueue.get(id)?.status != JobStatus.CANCELED && !YtDlp.needsLogin(YtDlp.rawError(t)) -> {
-                        dir.deleteRecursively()
-                        KLog.w("İndirme", "Hızlı indirici başarısız, normal indiriciyle yeniden: ${YtDlp.rawError(t)}")
-                        KLog.jobLine(id, "[KONSEY] Hızlı indirme başarısız → normal indiriciyle yeniden deneniyor")
-                        DownloadQueue.update(id) { it.copy(stage = "Normal indiriciyle yeniden deneniyor…", percent = 0f) }
-                        val retry = YtDlp.buildRequest(this, job, settings, dir, fast = false)
-                        YtDlp.execute(retry, id) { p -> onProgress(id, job.title, p) }
+                try {
+                    YtDlp.execute(request, id) { p -> onProgress(id, job.title, p) }
+                } catch (t: Throwable) {
+                    when {
+                        // Canlı kayıt kullanıcı tarafından durdurulduysa elde edilen kısım kaydedilir
+                        DownloadQueue.get(id)?.stopRequested == true -> Unit
+                        // Hızlı indirici (aria2c) bu sitede sorun çıkardıysa normal indiriciyle bir kez daha
+                        usedFast && DownloadQueue.get(id)?.status != JobStatus.CANCELED && !YtDlp.needsLogin(YtDlp.rawError(t)) -> {
+                            dir.deleteRecursively()
+                            KLog.w("İndirme", "Hızlı indirici başarısız, normal indiriciyle yeniden: ${YtDlp.rawError(t)}")
+                            KLog.jobLine(id, "[KONSEY] Hızlı indirme başarısız → normal indiriciyle yeniden deneniyor")
+                            DownloadQueue.update(id) { it.copy(stage = "Normal indiriciyle yeniden deneniyor…", percent = 0f) }
+                            val retry = YtDlp.buildRequest(this, job, settings, dir, fast = false)
+                            YtDlp.execute(retry, id) { p -> onProgress(id, job.title, p) }
+                        }
+                        // TikTok: çerezsiz olmadıysa giriş çerezi + tarayıcı kimliğiyle bir kez daha dene
+                        DownloadQueue.get(id)?.status != JobStatus.CANCELED && YtDlp.shouldRetryWithCookies(this, job.url, t) -> {
+                            dir.deleteRecursively()
+                            DownloadQueue.update(id) { it.copy(stage = "Hesap oturumuyla yeniden deneniyor…") }
+                            KLog.w("İndirme", "Çerezsiz denendi, hesap oturumuyla yeniden deneniyor: ${job.url}")
+                            KLog.jobLine(id, "[KONSEY] İlk deneme başarısız: ${YtDlp.rawError(t)} → hesap oturumuyla yeniden deneniyor")
+                            val retry = YtDlp.buildRequest(this, job, settings, dir, withCookies = true)
+                            YtDlp.execute(retry, id) { p -> onProgress(id, job.title, p) }
+                        }
+                        else -> throw t
                     }
-                    // TikTok: çerezsiz olmadıysa giriş çerezi + tarayıcı kimliğiyle bir kez daha dene
-                    DownloadQueue.get(id)?.status != JobStatus.CANCELED && YtDlp.shouldRetryWithCookies(this, job.url, t) -> {
-                        dir.deleteRecursively()
-                        DownloadQueue.update(id) { it.copy(stage = "Hesap oturumuyla yeniden deneniyor…") }
-                        KLog.w("İndirme", "Çerezsiz denendi, hesap oturumuyla yeniden deneniyor: ${job.url}")
-                        KLog.jobLine(id, "[KONSEY] İlk deneme başarısız: ${YtDlp.rawError(t)} → hesap oturumuyla yeniden deneniyor")
-                        val retry = YtDlp.buildRequest(this, job, settings, dir, withCookies = true)
-                        YtDlp.execute(retry, id) { p -> onProgress(id, job.title, p) }
-                    }
-                    else -> throw t
                 }
+            } catch (t: Throwable) {
+                // TikTok yt-dlp'yi engellediyse: sayfayı telefonun tarayıcı motoruyla açıp oradan indir
+                val c = DownloadQueue.get(id)
+                if (!TikTokWeb.isTikTok(job.url) || job.isLive || c?.status == JobStatus.CANCELED || c?.stopRequested == true) throw t
+                if (!tikTokFallback(id, job, dir, t)) throw t
             }
             limitJob?.cancel()
             if (DownloadQueue.get(id)?.stopRequested == true) {
@@ -180,6 +189,58 @@ class DownloadService : Service() {
             DownloadQueue.update(id) { it.copy(status = JobStatus.FAILED, error = msg, stage = "") }
             record(id, ok = false, error = msg, files = emptyList())
             doneNotification(job.title, "[HATA] $msg", ok = false)
+        }
+    }
+
+    /** TikTok yedek yöntemi. true: dosya [dir] içine indi */
+    private fun tikTokFallback(id: String, job: DownloadJob, dir: java.io.File, cause: Throwable): Boolean {
+        if (job.quality == QualityChoice.ThumbnailOnly) return false
+        KLog.w("TikTok", "yt-dlp indiremedi (${YtDlp.rawError(cause)}), tarayıcı yöntemi deneniyor")
+        KLog.jobLine(id, "[KONSEY] yt-dlp başarısız: ${YtDlp.rawError(cause)} → tarayıcı yöntemiyle deneniyor")
+        DownloadQueue.update(id) { it.copy(status = JobStatus.RUNNING, stage = "Yedek yöntemle deneniyor…", percent = 0f, error = null) }
+        notify(job.title, "Yedek yöntemle deneniyor…", 0f, true)
+        val info = runCatching { kotlinx.coroutines.runBlocking { TikTokWeb.extract(this@DownloadService, job.url) } }.getOrNull()
+            ?: return false
+        if (job.titlePending || job.title.startsWith("tiktok.com") || job.title.startsWith("vt.tiktok")) {
+            DownloadQueue.update(id) { it.copy(title = info.title, thumbnail = info.thumbnail.ifBlank { it.thumbnail }, titlePending = false) }
+        }
+        val title = DownloadQueue.get(id)?.title ?: info.title
+        dir.deleteRecursively()
+        dir.mkdirs()
+        val name = Storage.safeFolder(info.title).take(80)
+        val canceled = { DownloadQueue.get(id)?.status == JobStatus.CANCELED }
+        val progress = { pct: Float, speed: String, eta: Long ->
+            DownloadQueue.update(id) { j ->
+                if (j.status == JobStatus.CANCELED) j else j.copy(
+                    status = JobStatus.RUNNING, stage = "",
+                    percent = if (pct >= 0) pct.coerceIn(0f, 100f) else j.percent,
+                    speed = speed, eta = if (eta > 0) Format.secondsToStamp(eta.toDouble()) else "",
+                )
+            }
+            val now = System.currentTimeMillis()
+            if (now - lastNotify > 700) {
+                lastNotify = now
+                notify(title, String.format(Locale.US, "%.1f%%  %s", pct.coerceAtLeast(0f), speed), pct, pct < 0)
+            }
+        }
+        return try {
+            when (val q = job.quality) {
+                is QualityChoice.Audio -> {
+                    val tmp = java.io.File(dir, ".tt").apply { mkdirs() }
+                    val mp4 = TikTokWeb.download(this, info, java.io.File(tmp, "$name.mp4"), canceled, progress)
+                    DownloadQueue.update(id) { it.copy(status = JobStatus.PROCESSING, stage = "Ses ayrıştırılıyor…") }
+                    YtDlp.convertLocalToAudio(mp4, q.format, dir, id)
+                    tmp.deleteRecursively()
+                }
+                else -> TikTokWeb.download(this, info, java.io.File(dir, "$name.mp4"), canceled, progress)
+            }
+            KLog.i("TikTok", "Yedek yöntemle indirildi: ${info.title.take(60)}")
+            KLog.jobLine(id, "[KONSEY] Yedek yöntemle indirildi")
+            true
+        } catch (t: Throwable) {
+            KLog.e("TikTok", "Yedek yöntem de başarısız: ${t.message}")
+            KLog.jobLine(id, "[KONSEY] Yedek yöntem de başarısız: ${t.message}")
+            false
         }
     }
 

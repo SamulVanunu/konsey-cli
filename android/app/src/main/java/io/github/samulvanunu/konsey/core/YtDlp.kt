@@ -164,7 +164,15 @@ object YtDlp {
 
     suspend fun probe(context: Context, rawUrl: String): ProbeResult = withContext(Dispatchers.IO) {
         val url = resolveShareLink(rawUrl)
-        val data = dumpJson(context, url, listOf("--flat-playlist"))
+        val data = try {
+            dumpJson(context, url, listOf("--flat-playlist"))
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException || !TikTokWeb.isTikTok(url)) throw t
+            // TikTok yt-dlp'yi engelledi: sayfayı telefonun tarayıcı motoruyla oku (giriş gerekmez)
+            KLog.w("TikTok", "yt-dlp başarısız (${rawError(t)}), yedek yöntem deneniyor")
+            val w = TikTokWeb.extract(context, url) ?: throw t
+            return@withContext ProbeResult.Single(tikTokInfo(w))
+        }
 
         val entries = data.optJSONArray("entries")
         val formats = data.optJSONArray("formats")
@@ -175,6 +183,47 @@ object YtDlp {
             formats != null && formats.length() > 0 -> ProbeResult.Single(parseVideo(data, url))
             else -> ProbeResult.Single(fetchSingle(context, url))
         }
+    }
+
+    /** İndirilmiş yerel bir videodan sesi ayırır (yt-dlp'nin ffmpeg'iyle) */
+    fun convertLocalToAudio(src: File, format: String, outDir: File, processId: String) {
+        ensureReady()
+        val req = YoutubeDLRequest(src.toURI().toString())
+        req.addOption("--enable-file-urls")
+        req.addOption("--no-mtime")
+        req.addOption("-x")
+        req.addOption("--audio-format", format)
+        req.addOption("--audio-quality", "0")
+        req.addOption("-o", File(outDir, src.nameWithoutExtension + ".%(ext)s").absolutePath)
+        YoutubeDL.getInstance().execute(req, processId, null)
+    }
+
+    /** Yedek yöntemle bulunan TikTok videosu için format ekranının beklediği bilgi */
+    fun tikTokInfo(w: TikTokWeb.Info): VideoInfo {
+        val short = if (w.width > 0 && w.height > 0) minOf(w.width, w.height) else 720
+        return VideoInfo(
+            id = w.id,
+            title = w.title,
+            uploader = w.author,
+            duration = w.duration.takeIf { it > 0 },
+            extractor = "TikTok",
+            webpageUrl = w.pageUrl,
+            thumbnail = w.thumbnail,
+            resolutions = listOf(
+                Resolution(
+                    height = short,
+                    rawWidth = w.width.takeIf { it > 0 },
+                    rawHeight = w.height.takeIf { it > 0 } ?: short,
+                    isVertical = w.height > w.width,
+                    fps = 30.0,
+                    estBytes = 0L,
+                )
+            ),
+            bestAudioSize = 0L,
+            hasSubtitles = false,
+            subLangs = emptyList(),
+            chapters = emptyList(),
+        )
     }
 
     suspend fun fetchSingle(context: Context, url: String): VideoInfo = withContext(Dispatchers.IO) {
@@ -387,12 +436,16 @@ object YtDlp {
         // aria2c: dosyayı parçalara bölüp 16 bağlantıyla indirir (SnapTube gibi uygulamaların yaptığı).
         // Kapalıysa yt-dlp'nin kendi indiricisi parçalı videolarda birden çok parçayı aynı anda çeker.
         if (!job.isLive) {
+            // Parçalı (HLS/DASH) videolar her durumda yt-dlp'nin kendi indiricisiyle, parçalar aynı anda
+            req.addOption("--concurrent-fragments", settings.fragments.coerceIn(1, 16).toString())
             if (fast) {
-                req.addOption("--downloader", "libaria2c.so")
+                // aria2c yalnızca düz dosyalarda (http/https). HLS/DASH'te kullanmak güvenlik açığıydı
+                // (CVE-2026-50574) ve yt-dlp bu desteği kaldırdı.
+                req.addOption("--downloader", "http,https:libaria2c.so")
+                req.addOption("--downloader", "m3u8,dash:native")
                 // yt-dlp zaten -x16 -s16 verir; küçük dosyalar da bölünsün diye parça boyutunu düşür
                 req.addOption("--downloader-args", "aria2c:-k1M")
             } else {
-                req.addOption("--concurrent-fragments", settings.fragments.coerceIn(1, 16).toString())
                 // YouTube tek bağlantıyı yavaşlatır; 10 MB'lık parçalar halinde istemek bunu aşar
                 req.addOption("--http-chunk-size", "10M")
             }
