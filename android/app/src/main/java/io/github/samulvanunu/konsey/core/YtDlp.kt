@@ -182,14 +182,23 @@ object YtDlp {
                 .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
                 .getOrNull()
             val formats = fast?.optJSONArray("formats")
-            val videoCount = formats?.let { a -> (0 until a.length()).count { i -> (a.optJSONObject(i)?.num("height") ?: 0.0) > 0 } } ?: 0
+            // En yüksek kalite (dikey videoda kısa kenar)
+            val maxRes = formats?.let { a ->
+                (0 until a.length()).maxOfOrNull { i ->
+                    val f = a.optJSONObject(i) ?: return@maxOfOrNull 0
+                    val h = f.num("height")?.toInt() ?: 0
+                    val w = f.num("width")?.toInt() ?: h
+                    if (h <= 0) 0 else minOf(h, w)
+                }
+            } ?: 0
             val secs = (System.currentTimeMillis() - t0) / 1000
-            // Yalnızca tek 360p (format 18) dönüyorsa YouTube bu istemciyi kısıtlıyor: normal yola geç
-            if (fast != null && videoCount > 1 && fast.optString("live_status") != "is_live" && fast.optString("live_status") != "is_upcoming") {
-                KLog.i("YouTube", "Hızlı analiz ($FAST_YT_CLIENT) ${secs} sn · $videoCount video formatı")
-                return@withContext ProbeResult.Single(parseVideo(fast, url).copy(ytClient = FAST_YT_CLIENT))
+            // YouTube bu istemciye çoğu zaman yalnızca 360p veriyor: o zaman kalite listesi eksik olur, normal yola geç
+            if (fast != null && maxRes > 360 && fast.optString("live_status") != "is_live" && fast.optString("live_status") != "is_upcoming") {
+                KLog.i("YouTube", "Hızlı analiz ($FAST_YT_CLIENT) ${secs} sn · en yüksek ${maxRes}p")
+                // İndirmede bu istemci 403 alıyor; indirme doğrudan normal yoldan (kalite -S res ile seçildiği için aynı sonuç)
+                return@withContext ProbeResult.Single(parseVideo(fast, url))
             }
-            KLog.w("YouTube", "Hızlı analiz kullanılamadı (${secs} sn, $videoCount format), normal doğrulamaya geçiliyor")
+            KLog.w("YouTube", "Hızlı analiz yetersiz (${secs} sn, en yüksek ${maxRes}p), normal doğrulamaya geçiliyor")
         }
         val data = try {
             dumpJson(context, url, listOf("--flat-playlist"))
