@@ -109,6 +109,8 @@ data class KonseySettings(
     val appearance: String = "dark",
     /** Mobil veride indirme bekletilir */
     val wifiOnly: Boolean = false,
+    /** Ayrıntılı kayıt: yt-dlp'nin tüm çıktısı (ilerleme dahil) ve --verbose */
+    val verboseLog: Boolean = false,
     /** Ekolayzer ön ayarı: normal / bass / vocal / treble / night / rock */
     val eqPreset: String = "normal",
     /** Ses yükseltme (milibel, 0–1200) */
@@ -136,6 +138,10 @@ data class HistoryEntry(
     val thumbnail: String = "",
     /** false: geçmiş temizlendi ama dosya Kitaplık'ta kalır */
     val inHistory: Boolean = true,
+    /** Canlı yayın kaydı */
+    val live: Boolean = false,
+    /** Kanal adı (canlı kayıtlar kanal klasörüne ayrılır) */
+    val channel: String = "",
 )
 
 enum class JobStatus { QUEUED, RUNNING, PROCESSING, DONE, FAILED, CANCELED }
@@ -166,6 +172,8 @@ data class DownloadJob(
     val wifiOnly: Boolean = false,
     /** Toplu indirme: başlık indirme başlayınca yt-dlp'den gelir */
     val titlePending: Boolean = false,
+    /** Kanal / yükleyen (canlı kayıt klasörü için) */
+    val channel: String = "",
 ) {
     val detail: String
         get() = buildList {

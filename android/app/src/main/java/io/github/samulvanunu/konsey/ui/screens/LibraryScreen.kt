@@ -3,6 +3,8 @@ package io.github.samulvanunu.konsey.ui.screens
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,7 +57,7 @@ import io.github.samulvanunu.konsey.ui.components.Pill
 import io.github.samulvanunu.konsey.ui.components.PrimaryButton
 import io.github.samulvanunu.konsey.ui.theme.K
 
-private val mediaExt = setOf("mp4", "webm", "mkv", "mov", "m4v", "mp3", "m4a", "opus", "ogg", "wav", "flac", "aac")
+private val mediaExt = setOf("ts", "mp4", "webm", "mkv", "mov", "m4v", "mp3", "m4a", "opus", "ogg", "wav", "flac", "aac")
 private val audioExt = setOf("mp3", "m4a", "opus", "ogg", "wav", "flac", "aac")
 
 private fun HistoryEntry.mainFile(): String? =
@@ -67,7 +69,7 @@ private fun HistoryEntry.isAudioEntry(): Boolean =
 /** İndirilen tüm video ve müzikler: ızgara, filtre, sıralama, hepsini/karışık çal, sil */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun LibraryScreen(vm: MainViewModel) {
+fun LibraryScreen(vm: MainViewModel, onLive: () -> Unit = {}) {
     val c = K.c
     val history by Storage.history.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf("all") }
@@ -100,6 +102,7 @@ fun LibraryScreen(vm: MainViewModel) {
                 "video" -> !it.isAudioEntry()
                 "audio" -> it.isAudioEntry()
                 "lists" -> false
+                "live" -> it.live
                 else -> true
             }
         }
@@ -124,18 +127,27 @@ fun LibraryScreen(vm: MainViewModel) {
                     Text("KİTAPLIK", style = KType.title, modifier = Modifier.weight(1f))
                     Text("${library.size} öğe", style = KType.mono)
                 }
+                if (filter == "live") {
+                    OutlineButton("Canlı ekranı: izleme listesi ve kanal klasörleri", onClick = onLive, modifier = Modifier.fillMaxWidth(), icon = KIcons.Folder)
+                }
                 if (shown.isNotEmpty() && filter != "lists") {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         PrimaryButton("HEPSİNİ ÇAL", onClick = { vm.playAll(shown) }, modifier = Modifier.weight(1f), icon = KIcons.Play, height = 46.dp)
                         OutlineButton("Karışık", onClick = { vm.playAll(shown, shuffle = true) }, modifier = Modifier.weight(1f), icon = KIcons.Shuffle)
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Pill("Tümü", filter == "all", onClick = { filter = "all" })
-                    Pill("Video", filter == "video", onClick = { filter = "video" })
-                    Pill("Müzik", filter == "audio", onClick = { filter = "audio" })
-                    Pill("Listeler", filter == "lists", onClick = { filter = "lists" })
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Pill("Tümü", filter == "all", onClick = { filter = "all" })
+                        Pill("Video", filter == "video", onClick = { filter = "video" })
+                        Pill("Müzik", filter == "audio", onClick = { filter = "audio" })
+                        Pill("Canlı", filter == "live", onClick = { filter = "live" })
+                        Pill("Listeler", filter == "lists", onClick = { filter = "lists" })
+                    }
+                    Box(contentAlignment = Alignment.CenterEnd) {
                         if (filter != "lists") TextButton(onClick = { sortMenu = true }) {
                             Text(
                                 when (sort) {

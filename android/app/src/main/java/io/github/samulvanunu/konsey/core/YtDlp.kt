@@ -39,8 +39,10 @@ object YtDlp {
             YoutubeDL.getInstance().init(context)
             FFmpeg.getInstance().init(context)
             ready = true
+            KLog.i("Motor", "Hazır · yt-dlp ${runCatching { YoutubeDL.getInstance().version(context) }.getOrNull() ?: "?"}")
         } catch (e: Exception) {
             initError = e.message ?: e.toString()
+            KLog.e("Motor", "Başlatılamadı", e)
         } finally {
             initLatch.countDown()
         }
@@ -84,7 +86,8 @@ object YtDlp {
             val channel = if (s.nightlyEngine) YoutubeDL.UpdateChannel.NIGHTLY else YoutubeDL.UpdateChannel.STABLE
             YoutubeDL.getInstance().updateYoutubeDL(context, channel)
             Storage.markEngineUpdated()
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            KLog.w("Motor", "Otomatik güncelleme yapılamadı: ${t.message?.take(300) ?: t}")
             // Ağ yoksa bir sonraki açılışta tekrar denenir
         } finally {
             updating = false
@@ -352,9 +355,13 @@ object YtDlp {
         req.addOption("--newline")
         req.addOption("--progress")
         req.addOption("--no-mtime")
+        if (KLog.verbose) req.addOption("--verbose")
         req.addOption("--print", "after_move:$FILE_MARK%(filepath)s")
         // Toplu indirmede başlık ve kapak, indirme başlamadan önce yt-dlp'den gelir
-        if (job.titlePending) req.addOption("--print", "before_dl:$META_MARK%(title)s$SEP%(thumbnail|)s$SEP%(extractor_key|)s")
+        // Canlı kayıtta kanal adı (klasör için) da buradan gelir
+        if (job.titlePending || job.isLive) {
+            req.addOption("--print", "before_dl:$META_MARK%(title)s$SEP%(thumbnail|)s$SEP%(extractor_key|)s$SEP%(channel,uploader|)s")
+        }
         req.addOption("-o", File(outDir, template).absolutePath)
 
         if (job.playlistItems != null) {
@@ -434,7 +441,8 @@ object YtDlp {
         val liveSize: String = "",
         val liveElapsed: String = "",
         /** Toplu indirme: (başlık, kapak, site) */
-        val meta: Triple<String, String, String>? = null,
+        /** başlık, kapak, site, kanal */
+        val meta: List<String>? = null,
     )
 
     /** Canlı kayıt satırı: "[download]   12.34MiB at  1.20MiB/s (00:01:23)" */
@@ -457,8 +465,9 @@ object YtDlp {
             }
             val speed = speedRegex.find(line)?.groupValues?.get(1)?.replace(" ", "") ?: ""
             val live = liveRegex.find(line.trim())
-            val meta = line.trim().takeIf { it.startsWith(META_MARK) }?.removePrefix(META_MARK)?.split(SEP)?.let {
-                Triple(it.getOrElse(0) { "" }, it.getOrElse(1) { "" }, it.getOrElse(2) { "" })
+            KLog.jobLine(processId, line)
+            val meta = line.trim().takeIf { it.startsWith(META_MARK) }?.removePrefix(META_MARK)?.split(SEP)?.let { parts ->
+                List(4) { i -> parts.getOrElse(i) { "" }.let { v -> if (v == "NA") "" else v } }
             }
             onProgress(
                 Progress(

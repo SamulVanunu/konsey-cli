@@ -66,8 +66,9 @@ import io.github.samulvanunu.konsey.ui.theme.K
 import io.github.samulvanunu.konsey.ui.theme.KonseyFonts
 
 @Composable
-fun HomeScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
+fun HomeScreen(vm: MainViewModel, onLogin: (String) -> Unit, onLive: () -> Unit = {}) {
     val c = K.c
+    val context = androidx.compose.ui.platform.LocalContext.current
     val url by vm.urlInput.collectAsStateWithLifecycle()
     val clip by vm.clipboardUrl.collectAsStateWithLifecycle()
     val mode by vm.mode.collectAsStateWithLifecycle()
@@ -147,17 +148,29 @@ fun HomeScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
                                 OutlineButton("Kapat", onClick = vm::cancelProbe, modifier = Modifier.width(88.dp))
                             }
                         }
-                        Text(
-                            "Hata kaydını kopyala",
-                            style = KType.mono.copy(color = c.muted),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(role = Role.Button) {
-                                    clipboard.setText(AnnotatedString("KONSEY Mobil hata\nURL: ${p.url}\n${p.raw}"))
-                                    vm.toast("Hata kaydı kopyalandı.")
-                                }
-                                .padding(vertical = 6.dp),
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                            Text(
+                                "Hata kaydını kopyala",
+                                style = KType.mono.copy(color = c.muted),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(role = Role.Button) {
+                                        clipboard.setText(AnnotatedString("KONSEY Mobil hata\nURL: ${p.url}\n${p.raw}"))
+                                        vm.toast("Hata kaydı kopyalandı.")
+                                    }
+                                    .padding(vertical = 6.dp),
+                            )
+                            Text(
+                                "Kaydı paylaş",
+                                style = KType.mono.copy(color = c.accentText),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(role = Role.Button) {
+                                        if (!io.github.samulvanunu.konsey.core.KLog.share(context, "main")) vm.toast("Kayıt paylaşılamadı.")
+                                    }
+                                    .padding(vertical = 6.dp),
+                            )
+                        }
                     }
                 }
                 else -> if (clip != null) StatusCard(
@@ -240,6 +253,14 @@ fun HomeScreen(vm: MainViewModel, onLogin: (String) -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("CANLI LİSTEM", style = KType.section.copy(fontSize = 15.sp), modifier = Modifier.weight(1f))
+                        Text(
+                            "Canlı ekranı →",
+                            style = KType.mono.copy(color = c.accentText),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(role = Role.Button, onClick = onLive)
+                                .padding(4.dp),
+                        )
                         if (liveItems.any { it.isEnded }) {
                             Text(
                                 "Bitenleri temizle",
@@ -335,7 +356,7 @@ private fun ModeTile(label: String, icon: ImageVector, selected: Boolean, modifi
 }
 
 @Composable
-private fun LiveRow(item: LiveItem, vm: MainViewModel) {
+fun LiveRow(item: LiveItem, vm: MainViewModel) {
     val c = K.c
     Row(
         Modifier

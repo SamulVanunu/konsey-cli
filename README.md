@@ -100,6 +100,7 @@ KONSEY artık telefonda da var. Yerel Android uygulaması aynı motoru (yt-dlp +
 - Format seçimi, kesit kaydırıcısı, YouTube bölümleri, sadece ses (MP3/M4A/OPUS/WAV), altyazı, SponsorBlock, playlist seçici.
 - Bildirimde canlı ilerleme, geçmiş, 7 tema (koyu ve açık görünüm).
 - Toplu indirme (sadece Wi-Fi seçeneği), Kitaplık ve çalma listeleri, uyku zamanlayıcılı ve ekolayzerli oynatıcı, ana ekran widget'ı.
+- Canlı yayın kayıtları kanal adına göre klasörlenir; sorun giderme için uygulama içi kayıt (log) ve çökme raporu.
 
 **İndir:** [Releases](https://github.com/SamulVanunu/konsey-cli/releases) sayfasından `KONSEY-…-arm64-v8a.apk` dosyasını alın (emin değilseniz `universal`).
 Geliştirici notları ve derleme: [`android/README.md`](./android/README.md)
