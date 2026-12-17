@@ -118,8 +118,14 @@ fun LoginScreen(vm: MainViewModel, siteId: String, onBack: () -> Unit) {
                     settings.domStorageEnabled = true
                     settings.loadWithOverviewMode = true
                     settings.useWideViewPort = true
-                    // "; wv" işareti bazı sitelerde girişin engellenmesine yol açıyor
-                    settings.userAgentString = settings.userAgentString.replace("; wv", "")
+                    // WebView izlerini kaldır: "; wv" ve "Version/4.0" görünce TikTok/Google girişi boş sayfa gösteriyor
+                    settings.userAgentString = settings.userAgentString.replace("; wv", "").replace(Regex("""Version/[\d.]+\s*"""), "")
+                    settings.javaScriptCanOpenWindowsAutomatically = true
+                    settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    // WebView her isteğe uygulamanın adını (X-Requested-With) ekliyor; siteler bununla tanıyıp engelliyor
+                    if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+                        runCatching { androidx.webkit.WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, emptySet()) }
+                    }
                     CookieManager.getInstance().setAcceptCookie(true)
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     webViewClient = WebViewClient()

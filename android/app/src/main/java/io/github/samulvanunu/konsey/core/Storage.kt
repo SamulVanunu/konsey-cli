@@ -192,7 +192,7 @@ object Storage {
 
     val loginSites = listOf(
         LoginSite("instagram", "Instagram", "https://www.instagram.com/accounts/login/", listOf("instagram.com"), listOf("sessionid")),
-        LoginSite("tiktok", "TikTok", "https://www.tiktok.com/login", listOf("tiktok.com"), listOf("sessionid", "sessionid_ss", "sid_tt")),
+        LoginSite("tiktok", "TikTok", "https://www.tiktok.com/login/phone-or-email/email", listOf("tiktok.com"), listOf("sessionid", "sessionid_ss", "sid_tt")),
         LoginSite("reddit", "Reddit", "https://www.reddit.com/login/", listOf("reddit.com"), listOf("reddit_session")),
         LoginSite("x", "X (Twitter)", "https://x.com/i/flow/login", listOf("x.com", "twitter.com"), listOf("auth_token")),
         LoginSite(
