@@ -122,7 +122,7 @@ object YtDlp {
             req.addOption("--cookies", cookies.absolutePath)
             // Giriş yapılan WebView'in kimliği (eski girişlerde kaydedilmemişse sistemin WebView kimliği)
             val ua = Storage.userAgent() ?: runCatching {
-                android.webkit.WebSettings.getDefaultUserAgent(context).replace("; wv", "")
+                android.webkit.WebSettings.getDefaultUserAgent(context).replace("; wv", "").replace(Regex("""Version/[\d.]+\s*"""), "")
             }.getOrNull()
             if (site != null && site.sendUserAgent && site.id in Storage.settings.value.loggedInSites && !ua.isNullOrBlank()) {
                 req.addOption("--user-agent", ua)
