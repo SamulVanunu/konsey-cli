@@ -43,7 +43,7 @@ object TikTokWeb {
     fun isTikTok(url: String) = Storage.siteForUrl(url)?.id == "tiktok"
 
     /** Masaüstü Chrome kimliği (WebView'in Chrome sürümüyle): TikTok'un standart sayfası bununla gelir */
-    private fun desktopUa(context: Context): String {
+    fun desktopUa(context: Context): String {
         val ver = runCatching {
             Regex("""Chrome/([\d.]+)""").find(WebSettings.getDefaultUserAgent(context))?.groupValues?.get(1)
         }.getOrNull() ?: "131.0.0.0"

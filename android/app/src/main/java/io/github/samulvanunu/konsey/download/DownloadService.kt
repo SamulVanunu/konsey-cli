@@ -20,7 +20,7 @@ import io.github.samulvanunu.konsey.core.HistoryEntry
 import io.github.samulvanunu.konsey.core.JobStatus
 import io.github.samulvanunu.konsey.core.QualityChoice
 import io.github.samulvanunu.konsey.core.Storage
-import io.github.samulvanunu.konsey.core.TikTokWeb
+import io.github.samulvanunu.konsey.core.WebGrab
 import io.github.samulvanunu.konsey.core.DownloadJob
 import io.github.samulvanunu.konsey.core.YtDlp
 import kotlinx.coroutines.CoroutineScope
@@ -144,10 +144,10 @@ class DownloadService : Service() {
                     }
                 }
             } catch (t: Throwable) {
-                // TikTok yt-dlp'yi engellediyse: sayfayı telefonun tarayıcı motoruyla açıp oradan indir
+                // Site yt-dlp'yi engellediyse: sayfayı telefonun tarayıcı motoruyla açıp oradan indir
                 val c = DownloadQueue.get(id)
-                if (!TikTokWeb.isTikTok(job.url) || job.isLive || c?.status == JobStatus.CANCELED || c?.stopRequested == true) throw t
-                if (!tikTokFallback(id, job, dir, t)) throw t
+                if (!WebGrab.eligible(job.url) || job.isLive || c?.status == JobStatus.CANCELED || c?.stopRequested == true) throw t
+                if (!webFallback(id, job, dir, t)) throw t
             }
             limitJob?.cancel()
             if (DownloadQueue.get(id)?.stopRequested == true) {
@@ -192,22 +192,23 @@ class DownloadService : Service() {
         }
     }
 
-    /** TikTok yedek yöntemi. true: dosya [dir] içine indi */
-    private fun tikTokFallback(id: String, job: DownloadJob, dir: java.io.File, cause: Throwable): Boolean {
+    /** Tarayıcı yedek yöntemi (YouTube hariç tüm siteler). true: dosya [dir] içine indi */
+    private fun webFallback(id: String, job: DownloadJob, dir: java.io.File, cause: Throwable): Boolean {
         if (job.quality == QualityChoice.ThumbnailOnly) return false
-        KLog.w("TikTok", "yt-dlp indiremedi (${YtDlp.rawError(cause)}), tarayıcı yöntemi deneniyor")
+        KLog.w("Yedek", "yt-dlp indiremedi (${YtDlp.rawError(cause)}), tarayıcı yöntemi deneniyor")
         KLog.jobLine(id, "[KONSEY] yt-dlp başarısız: ${YtDlp.rawError(cause)} → tarayıcı yöntemiyle deneniyor")
         DownloadQueue.update(id) { it.copy(status = JobStatus.RUNNING, stage = "Yedek yöntemle deneniyor…", percent = 0f, error = null) }
         notify(job.title, "Yedek yöntemle deneniyor…", 0f, true)
-        val info = runCatching { kotlinx.coroutines.runBlocking { TikTokWeb.extract(this@DownloadService, job.url) } }.getOrNull()
+        val media = runCatching { kotlinx.coroutines.runBlocking { WebGrab.extract(this@DownloadService, job.url) } }.getOrNull()
             ?: return false
-        if (job.titlePending || job.title.startsWith("tiktok.com") || job.title.startsWith("vt.tiktok")) {
-            DownloadQueue.update(id) { it.copy(title = info.title, thumbnail = info.thumbnail.ifBlank { it.thumbnail }, titlePending = false) }
+        val cur0 = DownloadQueue.get(id)
+        if (cur0 == null || cur0.titlePending || cur0.title.startsWith("http") || cur0.title.contains(".com/")) {
+            DownloadQueue.update(id) { it.copy(title = media.title, thumbnail = media.thumbnail.ifBlank { it.thumbnail }, titlePending = false) }
         }
-        val title = DownloadQueue.get(id)?.title ?: info.title
+        val title = DownloadQueue.get(id)?.title ?: media.title
         dir.deleteRecursively()
         dir.mkdirs()
-        val name = Storage.safeFolder(info.title).take(80)
+        val name = Storage.safeFolder(media.title).take(80)
         val canceled = { DownloadQueue.get(id)?.status == JobStatus.CANCELED }
         val progress = { pct: Float, speed: String, eta: Long ->
             DownloadQueue.update(id) { j ->
@@ -223,22 +224,27 @@ class DownloadService : Service() {
                 notify(title, String.format(Locale.US, "%.1f%%  %s", pct.coerceAtLeast(0f), speed), pct, pct < 0)
             }
         }
+        fun fetchVideo(target: java.io.File): java.io.File =
+            if (media.isHls) {
+                YtDlp.downloadHls(media.urls.first(), media.userAgent, media.pageUrl, target, id) { p -> onProgress(id, title, p) }
+                target.parentFile?.listFiles()?.firstOrNull { it.isFile && it.name.startsWith(target.nameWithoutExtension) } ?: target
+            } else WebGrab.downloadFile(media, target, canceled, progress)
         return try {
             when (val q = job.quality) {
                 is QualityChoice.Audio -> {
-                    val tmp = java.io.File(dir, ".tt").apply { mkdirs() }
-                    val mp4 = TikTokWeb.download(this, info, java.io.File(tmp, "$name.mp4"), canceled, progress)
+                    val tmp = java.io.File(dir, ".yedek").apply { mkdirs() }
+                    val video = fetchVideo(java.io.File(tmp, "$name.mp4"))
                     DownloadQueue.update(id) { it.copy(status = JobStatus.PROCESSING, stage = "Ses ayrıştırılıyor…") }
-                    YtDlp.convertLocalToAudio(mp4, q.format, dir, id)
+                    YtDlp.convertLocalToAudio(video, q.format, dir, id)
                     tmp.deleteRecursively()
                 }
-                else -> TikTokWeb.download(this, info, java.io.File(dir, "$name.mp4"), canceled, progress)
+                else -> fetchVideo(java.io.File(dir, "$name.mp4"))
             }
-            KLog.i("TikTok", "Yedek yöntemle indirildi: ${info.title.take(60)}")
-            KLog.jobLine(id, "[KONSEY] Yedek yöntemle indirildi")
+            KLog.i("Yedek", "${media.site}: yedek yöntemle indirildi · ${media.title.take(60)}")
+            KLog.jobLine(id, "[KONSEY] Yedek yöntemle indirildi (${media.site})")
             true
         } catch (t: Throwable) {
-            KLog.e("TikTok", "Yedek yöntem de başarısız: ${t.message}")
+            KLog.e("Yedek", "Yedek yöntem de başarısız: ${t.message}")
             KLog.jobLine(id, "[KONSEY] Yedek yöntem de başarısız: ${t.message}")
             false
         }

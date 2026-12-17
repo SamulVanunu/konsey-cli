@@ -167,11 +167,11 @@ object YtDlp {
         val data = try {
             dumpJson(context, url, listOf("--flat-playlist"))
         } catch (t: Throwable) {
-            if (t is kotlinx.coroutines.CancellationException || !TikTokWeb.isTikTok(url)) throw t
-            // TikTok yt-dlp'yi engelledi: sayfayı telefonun tarayıcı motoruyla oku (giriş gerekmez)
-            KLog.w("TikTok", "yt-dlp başarısız (${rawError(t)}), yedek yöntem deneniyor")
-            val w = TikTokWeb.extract(context, url) ?: throw t
-            return@withContext ProbeResult.Single(tikTokInfo(w))
+            if (t is kotlinx.coroutines.CancellationException || !WebGrab.eligible(url)) throw t
+            // Site yt-dlp'yi engelledi / desteklenmiyor: sayfayı telefonun tarayıcı motoruyla oku
+            KLog.w("Yedek", "yt-dlp başarısız (${rawError(t)}), tarayıcı yöntemi deneniyor")
+            val w = WebGrab.extract(context, url) ?: throw t
+            return@withContext ProbeResult.Single(WebGrab.toVideoInfo(w))
         }
 
         val entries = data.optJSONArray("entries")
@@ -183,6 +183,20 @@ object YtDlp {
             formats != null && formats.length() > 0 -> ProbeResult.Single(parseVideo(data, url))
             else -> ProbeResult.Single(fetchSingle(context, url))
         }
+    }
+
+    /** Tarayıcıda yakalanan HLS (m3u8) akışını indirir */
+    fun downloadHls(m3u8: String, ua: String, referer: String, outFile: File, processId: String, onProgress: (Progress) -> Unit) {
+        ensureReady()
+        val req = YoutubeDLRequest(m3u8)
+        req.addOption("--newline")
+        req.addOption("--no-mtime")
+        req.addOption("--user-agent", ua)
+        req.addOption("--referer", referer)
+        req.addOption("--concurrent-fragments", "8")
+        req.addOption("--merge-output-format", "mp4")
+        req.addOption("-o", outFile.absolutePath)
+        execute(req, processId, onProgress)
     }
 
     /** İndirilmiş yerel bir videodan sesi ayırır (yt-dlp'nin ffmpeg'iyle) */
