@@ -77,6 +77,8 @@ android {
 dependencies {
     implementation("io.github.junkfood02.youtubedl-android:library:$ytdlpAndroidVersion")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:$ytdlpAndroidVersion")
+    // Hızlı indirme: çoklu bağlantı (aria2c)
+    implementation("io.github.junkfood02.youtubedl-android:aria2c:$ytdlpAndroidVersion")
 
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")

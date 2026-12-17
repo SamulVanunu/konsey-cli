@@ -13,6 +13,7 @@ KONSEY CLI'ın yerel Android uygulaması. Jetpack Compose ile yazıldı. İndirm
 | `-a mp3/m4a/opus/wav`, kapak gömme | Sadece ses seçenekleri |
 | `--subs tr`, `--thumb`, SponsorBlock | Ekstralar ekranı |
 | `--items 1,3,5` | Playlist seçici (onay kutuları) |
+| — | **Hızlı indirme**: dosya parçalara bölünüp 16 bağlantıyla indirilir (aria2c); sorun çıkarsa normal indiriciye geçer. **Aynı anda 1–3 indirme** |
 | `--batch liste.txt` | **Toplu indir**: birden çok bağlantıyı yapıştır ya da paylaş, hepsi sıraya girsin; **sadece Wi-Fi'de indir** seçeneği |
 | İlerleme çubuğu | Bildirimde ve İndirmeler sekmesinde canlı ilerleme |
 | `konsey history` | Geçmiş: arama, filtre, yeniden indir |

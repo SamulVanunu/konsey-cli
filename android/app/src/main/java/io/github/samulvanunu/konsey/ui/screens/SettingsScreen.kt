@@ -58,6 +58,7 @@ import io.github.samulvanunu.konsey.ui.components.Card
 import io.github.samulvanunu.konsey.ui.components.KIcons
 import io.github.samulvanunu.konsey.ui.components.KType
 import io.github.samulvanunu.konsey.ui.components.MonoLabel
+import io.github.samulvanunu.konsey.ui.components.Pill
 import io.github.samulvanunu.konsey.ui.components.ToggleRow
 import io.github.samulvanunu.konsey.ui.theme.K
 import io.github.samulvanunu.konsey.ui.theme.KonseyFonts
@@ -189,6 +190,21 @@ fun SettingsScreen(vm: MainViewModel, onLogin: (String) -> Unit, onLogs: () -> U
             Card(padding = 14.dp) {
                 Column {
                     InfoRow("Video klasörü", "Download/${Storage.FOLDER}")
+                    ToggleRow(
+                        "Hızlı indirme (çoklu bağlantı)", s.fastMode,
+                        { on -> Storage.updateSettings { it.copy(fastMode = on) } },
+                        subtitle = if (s.fastMode) "Dosya parçalara bölünür, 16 bağlantıyla aynı anda indirilir (aria2c). Sorun çıkarsa kendiliğinden normal indiriciye geçer."
+                        else "Normal indirici: parçalı videolarda ${s.fragments} parça aynı anda",
+                    )
+                    Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Aynı anda indirme", style = KType.body.copy(color = c.bright))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(1, 2, 3).forEach { n ->
+                                Pill("$n", s.parallelJobs == n, onClick = { Storage.updateSettings { it.copy(parallelJobs = n) } }, height = 32.dp)
+                            }
+                        }
+                        Text("Toplu indirmede birden çok video aynı anda iner. Yavaş internette 1 seç.", style = KType.bodyMuted)
+                    }
                     ToggleRow(
                         "Sadece Wi-Fi'de indir", s.wifiOnly,
                         { on -> Storage.updateSettings { it.copy(wifiOnly = on) } },

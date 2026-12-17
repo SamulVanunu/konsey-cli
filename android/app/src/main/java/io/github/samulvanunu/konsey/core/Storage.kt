@@ -66,6 +66,9 @@ object Storage {
             appearance = p.getString("appearance", d.appearance) ?: d.appearance,
             wifiOnly = p.getBoolean("wifiOnly", d.wifiOnly),
             verboseLog = p.getBoolean("verboseLog", d.verboseLog),
+            fastMode = p.getBoolean("fastMode", d.fastMode),
+            fragments = p.getInt("fragments", d.fragments),
+            parallelJobs = p.getInt("parallelJobs", d.parallelJobs),
             eqPreset = p.getString("eqPreset", d.eqPreset) ?: d.eqPreset,
             loudnessMb = p.getInt("loudnessMb", d.loudnessMb),
             bassStrength = p.getInt("bassStrength", d.bassStrength),
@@ -93,6 +96,9 @@ object Storage {
             .putString("appearance", s.appearance)
             .putBoolean("wifiOnly", s.wifiOnly)
             .putBoolean("verboseLog", s.verboseLog)
+            .putBoolean("fastMode", s.fastMode)
+            .putInt("fragments", s.fragments)
+            .putInt("parallelJobs", s.parallelJobs)
             .putString("eqPreset", s.eqPreset)
             .putInt("loudnessMb", s.loudnessMb)
             .putInt("bassStrength", s.bassStrength)
