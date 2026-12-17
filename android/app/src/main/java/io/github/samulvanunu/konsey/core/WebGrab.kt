@@ -99,6 +99,13 @@ for(var i=0;i<vs.length;i++){var v=vs[i];add(v.currentSrc||v.src,60);var ss=v.qu
 var h=document.documentElement.innerHTML;
 var keys=[['browser_native_hd_url',100],['playable_url_quality_hd',98],['hd_src',96],['hd_src_no_ratelimit',96],['browser_native_sd_url',72],['playable_url',70],['sd_src',68],['video_url',85],['contentUrl',65]];
 for(var k=0;k<keys.length;k++){var re=new RegExp('"'+keys[k][0]+'"\\s*:\\s*"(https?:[^"]+)"','g');var x,n=0;while((x=re.exec(h))&&n<3){n++;try{add(JSON.parse('"'+x[1]+'"'),keys[k][1]);}catch(e){}}}
+var sp=document.querySelectorAll('shreddit-player,shreddit-player-2,[packaged-media-json]');
+for(var a=0;a<sp.length;a++){add(sp[a].getAttribute('src'),88);var pj=sp[a].getAttribute('packaged-media-json');
+if(pj){try{var pm=JSON.parse(pj);var pr=(pm.playbackMp4s&&pm.playbackMp4s.permutations)||[];var bestU='',bestH=0;
+for(var b=0;b<pr.length;b++){var src=pr[b].source||{};var dh=(src.dimensions||{}).height||0;if(src.url&&dh>=bestH){bestH=dh;bestU=src.url;}}
+add(bestU,78);}catch(e){}}}
+var rd=/https:\/\/v\.redd\.it\/[A-Za-z0-9]+\/HLSPlaylist\.m3u8[^"'\s<>]*/g;var z,q=0;while((z=rd.exec(h))&&q<2){q++;add(z[0].replace(/&amp;/g,'&'),86);}
+var hk=/"hls_url"\s*:\s*"(https?:[^"]+)"/g;var w,r=0;while((w=hk.exec(h))&&r<2){r++;try{add(JSON.parse('"'+w[1]+'"'),86);}catch(e){}}
 var vv=/"video_versions"\s*:\s*\[\s*\{[^\]]*?"url"\s*:\s*"(https?:[^"]+)"/g;var y,c=0;while((y=vv.exec(h))&&c<2){c++;try{add(JSON.parse('"'+y[1]+'"'),90);}catch(e){}}
 return JSON.stringify(o);
 }catch(x){return '';}})()"""
