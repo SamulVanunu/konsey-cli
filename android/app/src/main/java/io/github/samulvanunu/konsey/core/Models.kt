@@ -117,8 +117,11 @@ data class KonseySettings(
     val wifiOnly: Boolean = false,
     /** Ayrıntılı kayıt: yt-dlp'nin tüm çıktısı (ilerleme dahil) ve --verbose */
     val verboseLog: Boolean = false,
-    /** Hızlı indirme: aria2c ile dosyayı parçalara bölüp çoklu bağlantıyla indir */
-    val fastMode: Boolean = true,
+    /**
+     * Hızlı indirme: aria2c ile dosyayı parçalara bölüp çoklu bağlantıyla indir.
+     * Kapalı gelir: YouTube'da yt-dlp'nin kendi indiricisi daha hızlı (telefonda 40 sn'ye karşı 48 sn).
+     */
+    val fastMode: Boolean = false,
     /** Parçalı (HLS/DASH) videolarda aynı anda indirilecek parça sayısı */
     val fragments: Int = 8,
     /** Aynı anda kaç indirme çalışsın */

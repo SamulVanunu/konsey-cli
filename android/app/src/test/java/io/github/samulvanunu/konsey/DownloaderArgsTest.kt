@@ -1,7 +1,9 @@
 package io.github.samulvanunu.konsey
 
 import io.github.samulvanunu.konsey.core.DownloaderArgs
+import io.github.samulvanunu.konsey.core.KonseySettings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -53,5 +55,11 @@ class DownloaderArgsTest {
         assertTrue(tail[1].startsWith("aria2c:"))
         assertTrue("--summary-interval=1" in tail[1])
         assertTrue("--ca-certificate=/data/cert.pem" in tail[1])
+    }
+
+    @Test
+    fun fastModeIsOffByDefault() {
+        // YouTube'da normal indirici daha hızlı; açmak kullanıcının seçimi
+        assertFalse(KonseySettings().fastMode)
     }
 }
