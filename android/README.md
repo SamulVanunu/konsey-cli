@@ -14,7 +14,7 @@ KONSEY CLI'ın yerel Android uygulaması. Jetpack Compose ile yazıldı. İndirm
 | `--subs tr`, `--thumb`, SponsorBlock | Ekstralar ekranı |
 | `--items 1,3,5` | Playlist seçici (onay kutuları) |
 | — | **Yedek indirici**: yt-dlp bir sitede başarısız olursa (TikTok engeli, desteklenmeyen site vb.) sayfa telefonun tarayıcı motoruyla açılıp video oradan yakalanır; YouTube hariç tüm siteler, girişsiz |
-| — | **Hızlı indirme**: dosya parçalara bölünüp 16 bağlantıyla indirilir (aria2c); sorun çıkarsa normal indiriciye geçer. **Aynı anda 1–3 indirme** |
+| — | **Hızlı indirme** (Ayarlar'dan açılır): dosya parçalara bölünüp 16 bağlantıyla indirilir (aria2c); sorun çıkarsa normal indiriciye geçer. YouTube'da kapalıyken daha hızlıdır. **Aynı anda 1–3 indirme** |
 | `--batch liste.txt` | **Toplu indir**: birden çok bağlantıyı yapıştır ya da paylaş, hepsi sıraya girsin; **sadece Wi-Fi'de indir** seçeneği |
 | İlerleme çubuğu | Bildirimde ve İndirmeler sekmesinde canlı ilerleme |
 | `konsey history` | Geçmiş: arama, filtre, yeniden indir |

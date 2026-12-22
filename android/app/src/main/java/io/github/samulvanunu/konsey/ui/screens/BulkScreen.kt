@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -96,6 +98,8 @@ fun BulkScreen(vm: MainViewModel, onBack: () -> Unit) {
                     onValueChange = { text = it },
                     textStyle = KType.mono.copy(fontSize = 13.sp, color = c.bright, lineHeight = 20.sp),
                     cursorBrush = SolidColor(c.accentText),
+                    // URL klavyesi: normal klavye noktadan sonra boşluk ekleyip bağlantıyı bozuyordu
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 150.dp),
                 )
             }

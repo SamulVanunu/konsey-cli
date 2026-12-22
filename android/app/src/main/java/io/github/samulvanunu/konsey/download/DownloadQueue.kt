@@ -33,6 +33,7 @@ object DownloadQueue {
         titlePending: Boolean = false,
         channel: String = "",
         ytClient: String = "",
+        infoFile: String = "",
     ): DownloadJob {
         val job = DownloadJob(
             id = UUID.randomUUID().toString(),
@@ -48,6 +49,7 @@ object DownloadQueue {
             titlePending = titlePending,
             channel = channel,
             ytClient = ytClient,
+            infoFile = infoFile,
         )
         _jobs.update { it + job }
         ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
@@ -98,7 +100,7 @@ object DownloadQueue {
 
     fun retry(context: Context, id: String) {
         val job = get(id) ?: return
-        update(id) { it.copy(status = JobStatus.QUEUED, percent = 0f, error = null, stage = "", speed = "", eta = "", stopRequested = false, liveSize = "", liveElapsed = "") }
+        update(id) { it.copy(status = JobStatus.QUEUED, percent = 0f, error = null, stage = "", speed = "", eta = "", stopRequested = false, liveSize = "", liveElapsed = "", failedItems = if (it.pendingExport) it.failedItems else 0) }
         ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
     }
 

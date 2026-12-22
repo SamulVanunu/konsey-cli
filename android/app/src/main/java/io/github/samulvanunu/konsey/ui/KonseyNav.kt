@@ -97,7 +97,11 @@ fun KonseyNav(vm: MainViewModel, openRoute: MutableStateFlow<String?>) {
                 when (e) {
                     NavEvent.ToFormat -> nav.navigate(Routes.FORMAT) { launchSingleTop = true }
                     NavEvent.ToPlaylist -> nav.navigate(Routes.PLAYLIST) { launchSingleTop = true }
-                    NavEvent.ToDownloads -> nav.goTab(Tab.DOWNLOADS)
+                    NavEvent.ToDownloads -> {
+                        // Biten akışın ekranlarını (format, toplu…) at: "Ana sayfa" onları geri getiriyordu
+                        nav.popBackStack(Tab.HOME.route, inclusive = false)
+                        nav.goTab(Tab.DOWNLOADS)
+                    }
                     NavEvent.ToPlayer -> nav.navigate(Routes.PLAYER) { launchSingleTop = true }
                     NavEvent.ToBulk -> nav.navigate(Routes.BULK) { launchSingleTop = true }
                 }

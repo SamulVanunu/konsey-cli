@@ -93,6 +93,13 @@ jobs:
           name: KONSEY-${{ env.KONSEY_VERSION_NAME }}
           path: android/dist/*.apk
 
+      # Telefonda denemek için: çoğu telefona uyan tek APK (~70 MB)
+      - name: Artifact (yalnızca arm64)
+        uses: actions/upload-artifact@v6
+        with:
+          name: KONSEY-${{ env.KONSEY_VERSION_NAME }}-arm64
+          path: android/dist/*-arm64-v8a.apk
+
       - name: GitHub Release
         if: startsWith(github.ref, 'refs/tags/mobile-v')
         uses: softprops/action-gh-release@v2

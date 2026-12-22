@@ -30,6 +30,8 @@ data class VideoInfo(
     val hlsUrl: String? = null,
     /** YouTube: analizde kullanılan hızlı oynatıcı istemcisi (indirmede de aynısı kullanılır) */
     val ytClient: String = "",
+    /** YouTube: analizin saklanan yanıtı; indirme bununla ikinci sorgu yapmadan başlar */
+    val infoFile: String = "",
 ) {
     val platform: String get() = Format.platformName(extractor, webpageUrl)
     val isLive: Boolean get() = liveStatus == "is_live" || liveStatus == "is_upcoming"
@@ -105,6 +107,8 @@ data class KonseySettings(
     val autoUpdateEngine: Boolean = true,
     val nightlyEngine: Boolean = true,
     val loggedInSites: Set<String> = emptySet(),
+    /** Çerezi duran ama sitenin kabul etmediği oturumlar */
+    val rejectedSites: Set<String> = emptySet(),
     val autoCheckAppUpdate: Boolean = true,
     val liveNotifications: Boolean = true,
     /** "dark" / "light" / "system" */
@@ -113,8 +117,11 @@ data class KonseySettings(
     val wifiOnly: Boolean = false,
     /** Ayrıntılı kayıt: yt-dlp'nin tüm çıktısı (ilerleme dahil) ve --verbose */
     val verboseLog: Boolean = false,
-    /** Hızlı indirme: aria2c ile dosyayı parçalara bölüp çoklu bağlantıyla indir */
-    val fastMode: Boolean = true,
+    /**
+     * Hızlı indirme: aria2c ile dosyayı parçalara bölüp çoklu bağlantıyla indir.
+     * Kapalı gelir: YouTube'da yt-dlp'nin kendi indiricisi daha hızlı (telefonda 40 sn'ye karşı 48 sn).
+     */
+    val fastMode: Boolean = false,
     /** Parçalı (HLS/DASH) videolarda aynı anda indirilecek parça sayısı */
     val fragments: Int = 8,
     /** Aynı anda kaç indirme çalışsın */
@@ -184,6 +191,12 @@ data class DownloadJob(
     val channel: String = "",
     /** YouTube hızlı istemcisi ("" = yt-dlp varsayılanı) */
     val ytClient: String = "",
+    /** Playlist: listeden indirilemeyen video sayısı (silinmiş, gizli vb.) */
+    val failedItems: Int = 0,
+    /** İndirme bitti ama dosya kalıcı klasöre kopyalanamadı; "Tekrar dene" yeniden indirmeden kopyalar */
+    val pendingExport: Boolean = false,
+    /** Analizin saklanan yanıtı ("" = yok) */
+    val infoFile: String = "",
 ) {
     val detail: String
         get() = buildList {
@@ -196,6 +209,7 @@ data class DownloadJob(
             )
             extras.clip?.let { add("Kesit ${it.display}") }
             playlistItems?.let { items -> add("${items.split(',').size} video") }
+            if (failedItems > 0) add("$failedItems video indirilemedi")
         }.joinToString(" · ")
 }
 

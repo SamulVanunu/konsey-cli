@@ -4,6 +4,7 @@ import android.content.Context
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import io.github.samulvanunu.konsey.download.SavedFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -18,9 +19,6 @@ import java.util.concurrent.TimeUnit
  */
 object YtDlp {
 
-    private const val FILE_MARK = "__KONSEY_FILE__|"
-    private const val META_MARK = "__KONSEY_META__|"
-    private const val SEP = " ⟫ "
     private val speedRegex = Regex("""at\s+(~?\s*[\d.]+\s*[KMGT]?i?B/s)""")
 
     @Volatile
@@ -144,8 +142,33 @@ object YtDlp {
         return h.endsWith("youtube.com") || h == "youtu.be"
     }
 
-    /** JavaScript doğrulaması gerektirmeyen YouTube istemcisi: analiz saniyeler sürer */
-    const val FAST_YT_CLIENT = "android_vr"
+    /** YouTube bağlantısıysa bulmaca istemeyen hızlı istemci, değilse boş */
+    fun fastClientFor(url: String): String = if (isYouTube(url)) YouTubeArgs.FAST_CLIENT else ""
+
+    private const val INFO_TTL_MS = 60L * 60 * 1000 // YouTube adresleri birkaç saat geçerli
+
+    private fun infoDir(context: Context) = File(context.cacheDir, "info")
+
+    /**
+     * Analizin yanıtını saklar; indirme bunu kullanınca YouTube ikinci kez sorgulanmaz.
+     * Adres eskimişse yt-dlp kendiliğinden bağlantıdan yeniden okur.
+     */
+    private fun saveInfo(context: Context, info: JSONObject): String = runCatching {
+        val dir = infoDir(context).apply { mkdirs() }
+        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > INFO_TTL_MS }?.forEach { it.delete() }
+        File(dir, "${System.nanoTime()}.json").apply { writeText(info.toString()) }.absolutePath
+    }.getOrDefault("")
+
+    private fun usableInfo(path: String): Boolean =
+        path.isNotBlank() && File(path).let { it.isFile && System.currentTimeMillis() - it.lastModified() < INFO_TTL_MS }
+
+    private fun fastProbe(context: Context, url: String): JSONObject? =
+        runCatching { dumpJson(context, url, listOf("--no-playlist"), YouTubeArgs.FAST_CLIENT) }
+            .onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                KLog.w("YouTube", "Hızlı analiz olmadı: ${rawError(it)}")
+            }
+            .getOrNull()
 
     private fun dumpJson(context: Context, url: String, extra: List<String>, ytClient: String = ""): JSONObject {
         fun run(withCookies: Boolean?): JSONObject {
@@ -178,9 +201,7 @@ object YtDlp {
         // YouTube tek video: önce doğrulama gerektirmeyen hızlı istemciyi dene
         if (isYouTube(url) && !url.contains("list=") && !url.contains("/playlist") && !url.contains("/@") && !url.contains("/channel/")) {
             val t0 = System.currentTimeMillis()
-            val fast = runCatching { dumpJson(context, url, listOf("--no-playlist"), FAST_YT_CLIENT) }
-                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-                .getOrNull()
+            val fast = fastProbe(context, url)
             val formats = fast?.optJSONArray("formats")
             // En yüksek kalite (dikey videoda kısa kenar)
             val maxRes = formats?.let { a ->
@@ -193,12 +214,18 @@ object YtDlp {
             } ?: 0
             val secs = (System.currentTimeMillis() - t0) / 1000
             // YouTube bu istemciye çoğu zaman yalnızca 360p veriyor: o zaman kalite listesi eksik olur, normal yola geç
-            if (fast != null && maxRes > 360 && fast.optString("live_status") != "is_live" && fast.optString("live_status") != "is_upcoming") {
-                KLog.i("YouTube", "Hızlı analiz ($FAST_YT_CLIENT) ${secs} sn · en yüksek ${maxRes}p")
-                // İndirmede bu istemci 403 alıyor; indirme doğrudan normal yoldan (kalite -S res ile seçildiği için aynı sonuç)
-                return@withContext ProbeResult.Single(parseVideo(fast, url))
+            val status = fast?.optString("live_status").orEmpty()
+            val liveOk = status != "is_upcoming" && (status != "is_live" || formats?.let { bestHls(it) } != null)
+            if (fast != null && maxRes > 360 && liveOk) {
+                KLog.i("YouTube", "Hızlı analiz (${YouTubeArgs.FAST_CLIENT}) ${secs} sn · en yüksek ${maxRes}p")
+                return@withContext ProbeResult.Single(
+                    parseVideo(fast, url).copy(
+                        ytClient = YouTubeArgs.FAST_CLIENT,
+                        infoFile = if (status == "is_live") "" else saveInfo(context, fast),
+                    )
+                )
             }
-            KLog.w("YouTube", "Hızlı analiz yetersiz (${secs} sn, en yüksek ${maxRes}p), normal doğrulamaya geçiliyor")
+            KLog.w("YouTube", "Hızlı analiz yetersiz (${secs} sn, en yüksek ${maxRes}p${if (status.isNotBlank()) ", $status" else ""}), normal doğrulamaya geçiliyor")
         }
         val data = try {
             dumpJson(context, url, listOf("--flat-playlist"))
@@ -216,7 +243,10 @@ object YtDlp {
             data.str("_type") == "playlist" && entries != null && entries.length() > 0 ->
                 ProbeResult.Playlist(parsePlaylist(data, entries, url))
             // Tek video: ilk yanıtta formatlar zaten var, ikinci kez çekme (YouTube'da süreyi yarıya indirir)
-            formats != null && formats.length() > 0 -> ProbeResult.Single(parseVideo(data, url))
+            formats != null && formats.length() > 0 -> {
+                val v = parseVideo(data, url)
+                ProbeResult.Single(if (isYouTube(url) && !v.isLive) v.copy(infoFile = saveInfo(context, data)) else v)
+            }
             else -> ProbeResult.Single(fetchSingle(context, url))
         }
     }
@@ -277,7 +307,9 @@ object YtDlp {
     }
 
     suspend fun fetchSingle(context: Context, url: String): VideoInfo = withContext(Dispatchers.IO) {
-        parseVideo(dumpJson(context, url, listOf("--no-playlist")), url)
+        val fast = if (isYouTube(url)) fastProbe(context, url)?.let { parseVideo(it, url) } else null
+        if (fast != null && (fast.liveStatus != "is_live" || fast.hlsUrl != null)) fast
+        else parseVideo(dumpJson(context, url, listOf("--no-playlist")), url)
     }
 
     private val shortLinkPatterns = listOf(
@@ -438,8 +470,14 @@ object YtDlp {
     }
 
     /** Canlı listesi denetimi: yayının şu anki durumu (is_live, was_live, …). Hata olursa null. */
-    fun liveStatus(context: Context, url: String): String? = runCatching {
+    fun liveStatus(context: Context, url: String): String? {
+        val client = fastClientFor(url)
+        return (if (client.isNotBlank()) queryLiveStatus(context, url, client) else null) ?: queryLiveStatus(context, url, "")
+    }
+
+    private fun queryLiveStatus(context: Context, url: String, client: String): String? = runCatching {
         val req = baseRequest(url, context)
+        if (client.isNotBlank()) req.addOption("--extractor-args", "youtube:player_client=$client")
         req.addOption("--skip-download")
         req.addOption("--no-playlist")
         req.addOption("--print", "%(live_status)s")
@@ -461,6 +499,9 @@ object YtDlp {
         outDir.mkdirs()
         val req = baseRequest(job.url, context, withCookies)
         if (job.ytClient.isNotBlank()) req.addOption("--extractor-args", "youtube:player_client=${job.ytClient}")
+        if (!job.isLive && job.playlistItems == null && withCookies == null && usableInfo(job.infoFile)) {
+            req.addOption("--load-info-json", job.infoFile)
+        }
         val template = FilenameTemplates.byId(
             if (job.playlistItems != null && settings.filenameTemplateId == "clean") "playlist_indexed" else settings.filenameTemplateId
         ).template
@@ -468,11 +509,11 @@ object YtDlp {
         req.addOption("--progress")
         req.addOption("--no-mtime")
         if (KLog.verbose) req.addOption("--verbose")
-        req.addOption("--print", "after_move:$FILE_MARK%(filepath)s")
+        req.addOption("--print", SavedFile.PRINT)
         // Toplu indirmede başlık ve kapak, indirme başlamadan önce yt-dlp'den gelir
         // Canlı kayıtta kanal adı (klasör için) da buradan gelir
         if (job.titlePending || job.isLive) {
-            req.addOption("--print", "before_dl:$META_MARK%(title)s$SEP%(thumbnail|)s$SEP%(extractor_key|)s$SEP%(channel,uploader|)s")
+            req.addOption("--print", MetaLine.PRINT)
         }
         req.addOption("-o", File(outDir, template).absolutePath)
 
@@ -490,18 +531,12 @@ object YtDlp {
         // aria2c: dosyayı parçalara bölüp 16 bağlantıyla indirir (SnapTube gibi uygulamaların yaptığı).
         // Kapalıysa yt-dlp'nin kendi indiricisi parçalı videolarda birden çok parçayı aynı anda çeker.
         if (!job.isLive) {
-            // Parçalı (HLS/DASH) videolar her durumda yt-dlp'nin kendi indiricisiyle, parçalar aynı anda
-            req.addOption("--concurrent-fragments", settings.fragments.coerceIn(1, 16).toString())
+            DownloaderArgs.build(fast, settings.fragments).forEach { (k, v) -> req.addOption(k, v) }
             if (fast) {
-                // aria2c yalnızca düz dosyalarda (http/https). HLS/DASH'te kullanmak güvenlik açığıydı
-                // (CVE-2026-50574) ve yt-dlp bu desteği kaldırdı.
-                req.addOption("--downloader", "http,https:libaria2c.so")
-                req.addOption("--downloader", "m3u8,dash:native")
-                // yt-dlp zaten -x16 -s16 verir; küçük dosyalar da bölünsün diye parça boyutunu düşür
-                req.addOption("--downloader-args", "aria2c:-k1M")
-            } else {
-                // YouTube tek bağlantıyı yavaşlatır; 10 MB'lık parçalar halinde istemek bunu aşar
-                req.addOption("--http-chunk-size", "10M")
+                // Kütüphanenin kendi sertifika dosyası (YoutubeDL.init ile aynı yol)
+                val cert = File(context.noBackupFilesDir, "youtubedl-android/packages/python/usr/etc/tls/cert.pem")
+                if (cert.isFile) req.addCommands(DownloaderArgs.aria2cTail(cert.absolutePath))
+                else KLog.w("Motor", "Sertifika dosyası yok, hızlı indirmede ilerleme görünmeyebilir")
             }
         }
 
@@ -511,6 +546,8 @@ object YtDlp {
             req.addOption("--no-part")
             req.addOption("--hls-use-mpegts")
             req.addOption("--downloader", "m3u8:native")
+            // Canlıyı yt-dlp ffmpeg'le kaydeder; her paket hemen yazılsın: durdurunca kayıp az, süre/boyut güncel
+            req.addOption("--downloader-args", "ffmpeg_o:-flush_packets 1")
             req.addOption("-f", "best/bestvideo+bestaudio")
             (q as? QualityChoice.Video)?.height?.let { req.addOption("-S", "res:$it") }
             if (ex.liveUpcoming) req.addOption("--wait-for-video", "15-60")
@@ -530,7 +567,7 @@ object YtDlp {
                 if (settings.embedThumbnailOnAudio && q.format != "wav") req.addOption("--embed-thumbnail")
             }
             is QualityChoice.Video -> {
-                req.addOption("-f", "bestvideo+bestaudio/best")
+                req.addOption("-f", YouTubeArgs.videoFormat(job.ytClient, q.height))
                 // yt-dlp "res:N" sıralayıcısı dikey videoda kısa kenarı baz alır
                 q.height?.let { req.addOption("-S", "res:$it") }
                 req.addOption("--merge-output-format", "mp4")
@@ -574,6 +611,8 @@ object YtDlp {
         /** Toplu indirme: (başlık, kapak, site) */
         /** başlık, kapak, site, kanal */
         val meta: List<String>? = null,
+        /** Bu satırla biten dosya (playlist'te videolar tek tek biter) */
+        val saved: SavedFile? = null,
     )
 
     /** aria2c özet satırı: "[#2089b0 4.0MiB/33.2MiB(12%) CN:16 DL:2.1MiB ETA:14s]" */
@@ -610,9 +649,7 @@ object YtDlp {
             val speed = aria?.groupValues?.get(4) ?: speedRegex.find(line)?.groupValues?.get(1)?.replace(" ", "") ?: ""
             val live = liveRegex.find(line.trim())
             KLog.jobLine(processId, line)
-            val meta = line.trim().takeIf { it.startsWith(META_MARK) }?.removePrefix(META_MARK)?.split(SEP)?.let { parts ->
-                List(4) { i -> parts.getOrElse(i) { "" }.let { v -> if (v == "NA") "" else v } }
-            }
+            val meta = MetaLine.parse(line)
             onProgress(
                 Progress(
                     aria?.groupValues?.get(3)?.toFloatOrNull() ?: percent,
@@ -622,19 +659,26 @@ object YtDlp {
                     liveSize = live?.groupValues?.get(1)?.replace(" ", "") ?: "",
                     liveElapsed = live?.groupValues?.get(2) ?: "",
                     meta = meta,
+                    saved = SavedFile.parse(line),
                 )
             )
         }
         return response.out.lineSequence()
-            .map { it.trim() }
-            .filter { it.startsWith(FILE_MARK) }
-            .map { it.removePrefix(FILE_MARK).trim() }
-            .filter { it.isNotEmpty() && it != "NA" }
+            .mapNotNull { SavedFile.parse(it)?.path }
             .toList()
     }
 
     fun cancel(processId: String) {
         runCatching { YoutubeDL.getInstance().destroyProcessById(processId) }
+        kotlin.concurrent.thread(name = "konsey-reaper", isDaemon = true) { reapChildren(processId) }
+    }
+
+    /**
+     * İşin aria2c / ffmpeg süreçlerini kapatır ve kapanmalarını bekler (en fazla birkaç saniye).
+     * Kütüphanenin iptali yalnızca Python'u kapatıyor. Ana iş parçacığında çağrılmamalı.
+     */
+    fun reapChildren(processId: String) {
+        ProcessReaper.reap(processId) { pid, signal -> android.system.Os.kill(pid, signal) }
     }
 
     /** yt-dlp'nin uzun çıktısından asıl hata satırı */
@@ -656,6 +700,12 @@ object YtDlp {
             ("instagram" in t && "not available" in t)
     }
 
+    /** Site, gönderilen oturumu kabul etmedi: hesap "Bağlı" görünse de yeniden giriş gerekir */
+    fun sessionRejected(text: String): Boolean {
+        val t = text.lowercase()
+        return "login required" in t || "requires authentication" in t || "authentication is required" in t
+    }
+
     /** Ekranda gösterilecek kısa Türkçe açıklama + yt-dlp'nin özgün hatası */
     fun cleanError(t: Throwable): String {
         val text = rawError(t)
@@ -666,6 +716,7 @@ object YtDlp {
             "unable to access the Reddit API" in text || "blocked by network security" in text ->
                 "Reddit bu internet bağlantısını (IP adresini) engelliyor. VPN / tünel uygulaması açıksa kapatıp tekrar deneyin ya da mobil veri ↔ Wi-Fi değiştirin."
             "Unsupported URL" in text -> "Bu bağlantı desteklenmiyor."
+            "No space left" in text || "ENOSPC" in text -> "Telefonun depolaması dolu. Yer açıp tekrar deneyin."
             "File name too long" in text || "unable to open for writing" in text ->
                 "Dosya adı çok uzun. Bu sürümde düzeltildi; tekrar deneyin."
             "Unable to resolve host" in text || "Failed to resolve" in text || "Network is unreachable" in text ->
