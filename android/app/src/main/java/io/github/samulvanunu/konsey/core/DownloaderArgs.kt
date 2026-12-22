@@ -28,4 +28,11 @@ object DownloaderArgs {
             add("--http-chunk-size" to "10M")
         }
     }
+
+    /**
+     * Komutun en sonuna eklenecek aria2c ayarları. Kütüphane ilerleme ve sertifika ayarını iki ayrı seçenekle
+     * veriyor ama yt-dlp yalnızca sonuncusunu alıyor: ilerleme kapanıyor, ekran "bağlanıldı"da kalıyordu.
+     */
+    fun aria2cTail(certPath: String): List<String> =
+        listOf("--downloader-args", "aria2c:--summary-interval=1 --ca-certificate=$certPath")
 }

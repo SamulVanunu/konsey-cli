@@ -258,7 +258,7 @@ fun SettingsScreen(vm: MainViewModel, onLogin: (String) -> Unit, onLogs: () -> U
                         if (connected) {
                             ChoiceRow(
                                 site.label,
-                                "Bağlı ✓",
+                                if (site.id in s.rejectedSites) "Yeniden giriş gerekli" else "Bağlı ✓",
                                 listOf("relogin" to "Yeniden giriş yap", "logout" to "Çıkış yap"),
                                 showDivider = i < Storage.loginSites.lastIndex,
                             ) { a ->

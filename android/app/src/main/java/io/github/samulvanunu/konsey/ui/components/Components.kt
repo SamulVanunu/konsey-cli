@@ -31,6 +31,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,10 +97,15 @@ fun PrimaryButton(
             Icon(icon, null, tint = fg, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
         }
+        // Dar düğmede yazı kesilmesin: sığana kadar küçülür
+        var fontSp by remember(text) { mutableFloatStateOf(15f) }
         Text(
             text,
-            style = TextStyle(fontFamily = KonseyFonts.display, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 1.sp, color = fg),
+            style = TextStyle(fontFamily = KonseyFonts.display, fontWeight = FontWeight.Bold, fontSize = fontSp.sp, letterSpacing = (fontSp / 15f).sp, color = fg),
             maxLines = 1,
+            softWrap = false,
+            onTextLayout = { if (it.didOverflowWidth && fontSp > 9f) fontSp -= 1f },
+            modifier = Modifier.weight(1f, fill = false),
         )
         if (trailingIcon != null) {
             Spacer(Modifier.width(8.dp))

@@ -150,6 +150,16 @@ return JSON.stringify(o);
             runCatching { androidx.webkit.WebSettingsCompat.setRequestedWithHeaderOriginAllowList(web.settings, emptySet()) }
         }
         web.webViewClient = object : WebViewClient() {
+            // Sayfa yoksa bekleme: "404 Not Found" video başlığı sanılıyor, 25 sn boşa geçiyordu
+            override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, errorResponse: WebResourceResponse?) {
+                if (request?.isForMainFrame == true && errorResponse?.statusCode in setOf<Int?>(404, 410)) {
+                    KLog.w("Yedek", "Sayfa bulunamadı (HTTP ${errorResponse?.statusCode})")
+                    net.clear()
+                    found.clear()
+                    finish()
+                }
+            }
+
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                 val u = request?.url?.toString() ?: return null
                 val l = u.lowercase()

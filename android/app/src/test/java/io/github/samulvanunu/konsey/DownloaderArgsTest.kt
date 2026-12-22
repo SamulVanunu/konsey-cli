@@ -43,4 +43,15 @@ class DownloaderArgsTest {
         assertTrue(("--concurrent-fragments" to "1") in DownloaderArgs.build(true, 0))
         assertTrue(("--concurrent-fragments" to "16") in DownloaderArgs.build(true, 99))
     }
+
+    /** yt-dlp aynı anahtarın yalnızca sonuncusunu alır: iki ayar tek parçada olmazsa ilerleme kaybolur */
+    @Test
+    fun aria2cTailKeepsProgressAndCertificateTogether() {
+        val tail = DownloaderArgs.aria2cTail("/data/cert.pem")
+        assertEquals(2, tail.size)
+        assertEquals("--downloader-args", tail[0])
+        assertTrue(tail[1].startsWith("aria2c:"))
+        assertTrue("--summary-interval=1" in tail[1])
+        assertTrue("--ca-certificate=/data/cert.pem" in tail[1])
+    }
 }

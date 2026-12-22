@@ -21,6 +21,7 @@ import io.github.samulvanunu.konsey.core.FileExporter
 import io.github.samulvanunu.konsey.core.Format
 import io.github.samulvanunu.konsey.core.HistoryEntry
 import io.github.samulvanunu.konsey.core.JobStatus
+import io.github.samulvanunu.konsey.core.LiveMeter
 import io.github.samulvanunu.konsey.core.QualityChoice
 import io.github.samulvanunu.konsey.core.Storage
 import io.github.samulvanunu.konsey.core.WebGrab
@@ -140,6 +141,20 @@ class DownloadService : Service() {
         fun retryJob(): DownloadJob =
             if (playlist?.hasSaved == true) job.copy(playlistItems = playlist.remainingItems) else job
 
+        // Canlı kayıtta süre ve boyut: ffmpeg çıktısı buraya gelmediği için dosyadan okunur
+        val meterJob = if (job.isLive) scope.launch {
+            val meter = LiveMeter()
+            while (true) {
+                kotlinx.coroutines.delay(2_000)
+                val (elapsed, size) = meter.update(dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }) ?: continue
+                DownloadQueue.update(id) {
+                    if (it.status != JobStatus.RUNNING) it
+                    else it.copy(liveElapsed = elapsed, liveSize = size, stage = if (it.stopRequested) it.stage else "")
+                }
+                if (DownloadQueue.get(id)?.status == JobStatus.RUNNING) notify(job.title, "● CANLI KAYIT  $elapsed  $size", 0f, true)
+            }
+        } else null
+
         try {
             val usedFast = settings.fastMode && YtDlp.aria2Ready && !job.isLive
             val request = YtDlp.buildRequest(this, job, settings, dir)
@@ -159,8 +174,8 @@ class DownloadService : Service() {
                             clearForRetry()
                             KLog.w("YouTube", "Hızlı istemciyle indirilemedi (${YtDlp.rawError(t)}), normal doğrulamayla yeniden")
                             KLog.jobLine(id, "[KONSEY] Hızlı YouTube istemcisi başarısız → normal doğrulamayla yeniden deneniyor")
-                            DownloadQueue.update(id) { it.copy(stage = "YouTube doğrulaması yapılıyor…", percent = 0f, ytClient = "") }
-                            val retry = YtDlp.buildRequest(this, retryJob().copy(ytClient = ""), settings, dir)
+                            DownloadQueue.update(id) { it.copy(stage = "YouTube doğrulaması yapılıyor…", percent = 0f, ytClient = "", infoFile = "") }
+                            val retry = YtDlp.buildRequest(this, retryJob().copy(ytClient = "", infoFile = ""), settings, dir)
                             YtDlp.execute(retry, id, onLine)
                         }
                         // Hızlı indirici (aria2c) bu sitede sorun çıkardıysa normal indiriciyle bir kez daha
@@ -185,6 +200,7 @@ class DownloadService : Service() {
                     }
                 }
             } catch (t: Throwable) {
+                Storage.noteSessionError(job.url, YtDlp.rawError(t))
                 val c = DownloadQueue.get(id)
                 if (c?.status == JobStatus.CANCELED || c?.stopRequested == true) throw t
                 if (playlist != null) {
@@ -203,6 +219,7 @@ class DownloadService : Service() {
                 }
             }
             limitJob?.cancel()
+            meterJob?.cancel()
             if (DownloadQueue.get(id)?.stopRequested == true) {
                 YtDlp.reapChildren(id) // ffmpeg dosyayı kapatmadan kopyalama
                 // Yarım kalan parçalar oynatılabilir (MPEG-TS); .part uzantısını kaldır
@@ -220,6 +237,7 @@ class DownloadService : Service() {
             exportAndFinish(id, job, dir)
         } catch (t: Throwable) {
             limitJob?.cancel()
+            meterJob?.cancel()
             if (DownloadQueue.get(id)?.status == JobStatus.CANCELED) YtDlp.reapChildren(id)
             dir.deleteRecursively()
             if (DownloadQueue.get(id)?.status == JobStatus.CANCELED) {

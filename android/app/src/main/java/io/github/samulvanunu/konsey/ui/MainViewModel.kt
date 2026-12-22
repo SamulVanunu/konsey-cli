@@ -146,6 +146,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 ),
                 wifiOnly = wifiOnly,
                 titlePending = true,
+                ytClient = YtDlp.fastClientFor(url),
             )
         }
         _bulkText.value = ""
@@ -220,6 +221,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (t: Throwable) {
                 val raw = YtDlp.rawError(t)
+                Storage.noteSessionError(url, raw)
                 KLog.e("Analiz", "${if (timedOut) "Zaman aşımı" else "Hata"}: $url · $raw")
                 if (KLog.verbose) KLog.d("Analiz", (t.message ?: t.toString()).take(8000))
                 _probe.value = if (timedOut) {
@@ -374,6 +376,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ),
             isLive = true,
             channel = info.uploader,
+            ytClient = info.ytClient,
         )
         finishFlow()
     }
@@ -414,6 +417,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // Bitmiş YouTube canlı yayınları da Canlı/<Kanal> klasörüne
             channel = if (info.liveStatus == "was_live" || info.liveStatus == "post_live") info.uploader.ifBlank { "Diğer" } else "",
             ytClient = info.ytClient,
+            infoFile = info.infoFile,
         )
         finishFlow()
     }
@@ -434,6 +438,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             quality = _quality.value,
             extras = Extras(sponsorBlock = Storage.settings.value.sponsorBlockRemove),
             playlistItems = items.joinToString(","),
+            ytClient = YtDlp.fastClientFor(pl.webpageUrl),
         )
         finishFlow()
     }

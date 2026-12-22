@@ -33,6 +33,7 @@ object DownloadQueue {
         titlePending: Boolean = false,
         channel: String = "",
         ytClient: String = "",
+        infoFile: String = "",
     ): DownloadJob {
         val job = DownloadJob(
             id = UUID.randomUUID().toString(),
@@ -48,6 +49,7 @@ object DownloadQueue {
             titlePending = titlePending,
             channel = channel,
             ytClient = ytClient,
+            infoFile = infoFile,
         )
         _jobs.update { it + job }
         ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))

@@ -30,6 +30,8 @@ data class VideoInfo(
     val hlsUrl: String? = null,
     /** YouTube: analizde kullanılan hızlı oynatıcı istemcisi (indirmede de aynısı kullanılır) */
     val ytClient: String = "",
+    /** YouTube: analizin saklanan yanıtı; indirme bununla ikinci sorgu yapmadan başlar */
+    val infoFile: String = "",
 ) {
     val platform: String get() = Format.platformName(extractor, webpageUrl)
     val isLive: Boolean get() = liveStatus == "is_live" || liveStatus == "is_upcoming"
@@ -105,6 +107,8 @@ data class KonseySettings(
     val autoUpdateEngine: Boolean = true,
     val nightlyEngine: Boolean = true,
     val loggedInSites: Set<String> = emptySet(),
+    /** Çerezi duran ama sitenin kabul etmediği oturumlar */
+    val rejectedSites: Set<String> = emptySet(),
     val autoCheckAppUpdate: Boolean = true,
     val liveNotifications: Boolean = true,
     /** "dark" / "light" / "system" */
@@ -188,6 +192,8 @@ data class DownloadJob(
     val failedItems: Int = 0,
     /** İndirme bitti ama dosya kalıcı klasöre kopyalanamadı; "Tekrar dene" yeniden indirmeden kopyalar */
     val pendingExport: Boolean = false,
+    /** Analizin saklanan yanıtı ("" = yok) */
+    val infoFile: String = "",
 ) {
     val detail: String
         get() = buildList {

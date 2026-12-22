@@ -63,6 +63,7 @@ object Storage {
             autoUpdateEngine = p.getBoolean("autoUpdateEngine", d.autoUpdateEngine),
             nightlyEngine = p.getBoolean("nightlyEngine", d.nightlyEngine),
             loggedInSites = p.getStringSet("loggedInSites", emptySet())?.toSet() ?: emptySet(),
+            rejectedSites = p.getStringSet("rejectedSites", emptySet())?.toSet() ?: emptySet(),
             autoCheckAppUpdate = p.getBoolean("autoCheckAppUpdate", d.autoCheckAppUpdate),
             liveNotifications = p.getBoolean("liveNotifications", d.liveNotifications),
             appearance = p.getString("appearance", d.appearance) ?: d.appearance,
@@ -93,6 +94,7 @@ object Storage {
             .putBoolean("autoUpdateEngine", s.autoUpdateEngine)
             .putBoolean("nightlyEngine", s.nightlyEngine)
             .putStringSet("loggedInSites", s.loggedInSites)
+            .putStringSet("rejectedSites", s.rejectedSites)
             .putBoolean("autoCheckAppUpdate", s.autoCheckAppUpdate)
             .putBoolean("liveNotifications", s.liveNotifications)
             .putString("appearance", s.appearance)
@@ -278,6 +280,15 @@ object Storage {
         }
     }
 
+    /** Site oturumu reddettiyse Ayarlar'da "Bağlı" yerine yeniden giriş istenir */
+    fun noteSessionError(url: String, error: String) {
+        val site = siteForUrl(url)?.id ?: return
+        val s = _settings.value
+        if (site !in s.loggedInSites || site in s.rejectedSites || !YtDlp.sessionRejected(error)) return
+        KLog.w("Hesap", "$site oturumu kabul edilmedi, yeniden giriş gerekli")
+        updateSettings { it.copy(rejectedSites = it.rejectedSites + site) }
+    }
+
     /** Giriş yapılan WebView'in kimliği: TikTok çerezleri yalnızca bununla birlikte kabul ediyor */
     fun saveUserAgent(ua: String) { prefs().edit().putString("webviewUserAgent", ua).apply() }
     fun userAgent(): String? = prefs().getString("webviewUserAgent", null)
@@ -320,7 +331,9 @@ object Storage {
         }
         target.writeText(content)
         val connected = loginSites.filter { hasSession(it) }.map { it.id }.toSet()
-        updateSettings { it.copy(hasCookies = cookiesFile(context) != null, loggedInSites = connected) }
+        updateSettings {
+            it.copy(hasCookies = cookiesFile(context) != null, loggedInSites = connected, rejectedSites = it.rejectedSites - setOfNotNull(markSite, dropSite))
+        }
         KLog.i("Hesap", "Çerezler kaydedildi · bağlı: ${connected.ifEmpty { setOf("yok") }.joinToString()}")
         // Dönüş: bu sitenin oturumu bulunduysa 1, bulunamadıysa 0
         val site = loginSites.firstOrNull { it.id == markSite }
@@ -361,7 +374,7 @@ object Storage {
     fun clearCookies(context: Context) {
         File(context.filesDir, "cookies.txt").delete()
         android.webkit.CookieManager.getInstance().removeAllCookies(null)
-        updateSettings { it.copy(hasCookies = false, loggedInSites = emptySet()) }
+        updateSettings { it.copy(hasCookies = false, loggedInSites = emptySet(), rejectedSites = emptySet()) }
     }
 
     // ---------- Geçmiş ----------
