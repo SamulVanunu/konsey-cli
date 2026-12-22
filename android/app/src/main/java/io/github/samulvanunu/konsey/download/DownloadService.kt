@@ -9,12 +9,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import io.github.samulvanunu.konsey.MainActivity
 import io.github.samulvanunu.konsey.core.KLog
+import io.github.samulvanunu.konsey.core.FileExporter
 import io.github.samulvanunu.konsey.core.Format
 import io.github.samulvanunu.konsey.core.HistoryEntry
 import io.github.samulvanunu.konsey.core.JobStatus
@@ -25,20 +28,29 @@ import io.github.samulvanunu.konsey.core.DownloadJob
 import io.github.samulvanunu.konsey.core.YtDlp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
- * Kuyruktaki işleri sırayla indiren ön plan servisi.
+ * Kuyruktaki işleri indiren ön plan servisi (aynı anda Ayarlar'daki sayı kadar).
  * Uygulama kapatılsa da indirme bildirimde ilerlemeye devam eder.
  */
 class DownloadService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var worker: Job? = null
+    private val main = Handler(Looper.getMainLooper())
+    private var lastStartId = 0
+
+    /** Yeni indirme eklenince boş yer varsa hemen başlar, öncekinin bitmesini beklemez */
+    private val pool = WorkerPool(
+        scope = scope,
+        limit = { Storage.settings.value.parallelJobs.coerceIn(1, 4) },
+        claim = { DownloadQueue.claimNext()?.id },
+        run = ::runJob,
+        onIdle = { main.post { stopIfIdle() } },
+    )
     private var lastNotify = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -56,29 +68,24 @@ class DownloadService : Service() {
             notif,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0,
         )
-        if (worker?.isActive != true) {
-            worker = scope.launch { processQueue() }
-        }
+        lastStartId = startId
+        pool.kick()
+        stopIfIdle()
         return START_NOT_STICKY
     }
 
-    private suspend fun processQueue() {
-        // Aynı anda en fazla N indirme; her işçi sıradan bir iş alır, bitince sonrakine geçer
-        do {
-            val n = Storage.settings.value.parallelJobs.coerceIn(1, 4)
-            kotlinx.coroutines.coroutineScope {
-                repeat(n) {
-                    launch {
-                        while (true) {
-                            val job = DownloadQueue.claimNext() ?: break
-                            runJob(job.id)
-                        }
-                    }
-                }
-            }
-        } while (DownloadQueue.nextQueued() != null)
+    /**
+     * İş kalmadıysa servisi kapatır. Yalnızca ana iş parçacığında çağrılır; [lastStartId] sayesinde
+     * tam o sırada gelen yeni bir indirme isteği varsa sistem servisi kapatmaz.
+     */
+    private fun stopIfIdle() {
+        if (pool.active > 0) return
+        if (DownloadQueue.nextQueued() != null) {
+            pool.kick()
+            return
+        }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        stopSelf(lastStartId)
     }
 
     private fun runJob(id: String) {
@@ -87,6 +94,17 @@ class DownloadService : Service() {
         val dir = Storage.jobDir(this, id)
         DownloadQueue.update(id) { it.copy(status = JobStatus.RUNNING, stage = "Konsey ağına bağlanıldı…") }
         notify(job.title, "Bağlanıyor…", 0f, true)
+
+        // Önceki denemede inmiş ama kopyalanamamış dosyalar duruyorsa yeniden indirme, yalnızca kopyala
+        if (job.pendingExport && FileExporter.exportable(dir).isNotEmpty()) {
+            try {
+                exportAndFinish(id, job, dir)
+            } catch (t: Throwable) {
+                exportFailed(id, job, t)
+            }
+            return
+        }
+        if (job.pendingExport) DownloadQueue.update(id) { it.copy(pendingExport = false, failedItems = 0, files = emptyList(), uris = emptyList()) }
 
         // Sadece Wi-Fi: mobil veride (ya da bağlantı yokken) bekle
         if (job.wifiOnly) {
@@ -110,6 +128,18 @@ class DownloadService : Service() {
             DownloadQueue.stopLive(id)
         } else null
 
+        val playlist = job.playlistItems?.let { PlaylistTracker(it) }
+        val onLine: (YtDlp.Progress) -> Unit = { p ->
+            p.saved?.let { playlist?.onSaved(it) }
+            onProgress(id, job.title, p)
+        }
+        // Yeniden denemeden önce temizlik; playlist'te biten videolar korunur ve yalnızca eksikler istenir
+        fun clearForRetry() {
+            if (playlist?.hasSaved == true) playlist.keepOnlySaved(dir) else dir.deleteRecursively()
+        }
+        fun retryJob(): DownloadJob =
+            if (playlist?.hasSaved == true) job.copy(playlistItems = playlist.remainingItems) else job
+
         try {
             val usedFast = settings.fastMode && YtDlp.aria2Ready && !job.isLive
             val request = YtDlp.buildRequest(this, job, settings, dir)
@@ -117,49 +147,64 @@ class DownloadService : Service() {
             KLog.jobStart(id, job.title, job.url, runCatching { request.buildCommand().joinToString(" ") }.getOrDefault("?"))
             try {
                 try {
-                    YtDlp.execute(request, id) { p -> onProgress(id, job.title, p) }
+                    YtDlp.execute(request, id, onLine)
                 } catch (t: Throwable) {
                     when {
                         // Canlı kayıt kullanıcı tarafından durdurulduysa elde edilen kısım kaydedilir
                         DownloadQueue.get(id)?.stopRequested == true -> Unit
+                        // Playlist'te istenen her video indi (hata yalnızca ek bir adımdaydı)
+                        playlist?.hasSaved == true && playlist.remaining.isEmpty() -> Unit
                         // YouTube hızlı istemcisi indirmede reddedildiyse normal doğrulamayla bir kez daha
                         job.ytClient.isNotBlank() && DownloadQueue.get(id)?.status != JobStatus.CANCELED -> {
-                            dir.deleteRecursively()
+                            clearForRetry()
                             KLog.w("YouTube", "Hızlı istemciyle indirilemedi (${YtDlp.rawError(t)}), normal doğrulamayla yeniden")
                             KLog.jobLine(id, "[KONSEY] Hızlı YouTube istemcisi başarısız → normal doğrulamayla yeniden deneniyor")
                             DownloadQueue.update(id) { it.copy(stage = "YouTube doğrulaması yapılıyor…", percent = 0f, ytClient = "") }
-                            val retry = YtDlp.buildRequest(this, job.copy(ytClient = ""), settings, dir)
-                            YtDlp.execute(retry, id) { p -> onProgress(id, job.title, p) }
+                            val retry = YtDlp.buildRequest(this, retryJob().copy(ytClient = ""), settings, dir)
+                            YtDlp.execute(retry, id, onLine)
                         }
                         // Hızlı indirici (aria2c) bu sitede sorun çıkardıysa normal indiriciyle bir kez daha
                         usedFast && DownloadQueue.get(id)?.status != JobStatus.CANCELED && !YtDlp.needsLogin(YtDlp.rawError(t)) -> {
-                            dir.deleteRecursively()
+                            clearForRetry()
                             KLog.w("İndirme", "Hızlı indirici başarısız, normal indiriciyle yeniden: ${YtDlp.rawError(t)}")
                             KLog.jobLine(id, "[KONSEY] Hızlı indirme başarısız → normal indiriciyle yeniden deneniyor")
                             DownloadQueue.update(id) { it.copy(stage = "Normal indiriciyle yeniden deneniyor…", percent = 0f) }
-                            val retry = YtDlp.buildRequest(this, job, settings, dir, fast = false)
-                            YtDlp.execute(retry, id) { p -> onProgress(id, job.title, p) }
+                            val retry = YtDlp.buildRequest(this, retryJob(), settings, dir, fast = false)
+                            YtDlp.execute(retry, id, onLine)
                         }
                         // TikTok: çerezsiz olmadıysa giriş çerezi + tarayıcı kimliğiyle bir kez daha dene
                         DownloadQueue.get(id)?.status != JobStatus.CANCELED && YtDlp.shouldRetryWithCookies(this, job.url, t) -> {
-                            dir.deleteRecursively()
+                            clearForRetry()
                             DownloadQueue.update(id) { it.copy(stage = "Hesap oturumuyla yeniden deneniyor…") }
                             KLog.w("İndirme", "Çerezsiz denendi, hesap oturumuyla yeniden deneniyor: ${job.url}")
                             KLog.jobLine(id, "[KONSEY] İlk deneme başarısız: ${YtDlp.rawError(t)} → hesap oturumuyla yeniden deneniyor")
-                            val retry = YtDlp.buildRequest(this, job, settings, dir, withCookies = true)
-                            YtDlp.execute(retry, id) { p -> onProgress(id, job.title, p) }
+                            val retry = YtDlp.buildRequest(this, retryJob(), settings, dir, withCookies = true)
+                            YtDlp.execute(retry, id, onLine)
                         }
                         else -> throw t
                     }
                 }
             } catch (t: Throwable) {
-                // Site yt-dlp'yi engellediyse: sayfayı telefonun tarayıcı motoruyla açıp oradan indir
                 val c = DownloadQueue.get(id)
-                if (!WebGrab.eligible(job.url) || job.isLive || c?.status == JobStatus.CANCELED || c?.stopRequested == true) throw t
-                if (!webFallback(id, job, dir, t)) throw t
+                if (c?.status == JobStatus.CANCELED || c?.stopRequested == true) throw t
+                if (playlist != null) {
+                    // Listeden bir video bile indiyse onu sakla; eksikler iş kartında ve geçmişte yazar.
+                    // Yedek yöntem burada kullanılmaz: sayfadan tek video yakalar, liste indirilmiş gibi görünürdü.
+                    if (!playlist.hasSaved) throw t
+                    playlist.keepOnlySaved(dir)
+                    val missing = playlist.remaining.size
+                    DownloadQueue.update(id) { it.copy(failedItems = missing) }
+                    KLog.w("İndirme", "Playlist eksik tamamlandı, indirilemeyen: $missing · ${YtDlp.rawError(t)}")
+                    KLog.jobLine(id, "[KONSEY] İndirilemeyen sıra numaraları: ${playlist.remainingItems}\n${t.message.orEmpty().take(4000)}")
+                } else {
+                    // Site yt-dlp'yi engellediyse: sayfayı telefonun tarayıcı motoruyla açıp oradan indir
+                    if (!WebGrab.eligible(job.url) || job.isLive) throw t
+                    if (!webFallback(id, job, dir, t)) throw t
+                }
             }
             limitJob?.cancel()
             if (DownloadQueue.get(id)?.stopRequested == true) {
+                YtDlp.reapChildren(id) // ffmpeg dosyayı kapatmadan kopyalama
                 // Yarım kalan parçalar oynatılabilir (MPEG-TS); .part uzantısını kaldır
                 dir.walkTopDown().filter { it.isFile && it.name.endsWith(".part") }.forEach { f ->
                     f.renameTo(java.io.File(f.parentFile, f.name.removeSuffix(".part")))
@@ -172,21 +217,10 @@ class DownloadService : Service() {
                 dir.deleteRecursively()
                 return
             }
-            DownloadQueue.update(id) { it.copy(status = JobStatus.PROCESSING, stage = "Dosyalar kaydediliyor…", percent = 100f) }
-            val cur = DownloadQueue.get(id) ?: job
-            val sub = if (cur.isLive || cur.channel.isNotBlank()) Storage.liveSubFolder(cur.channel) else ""
-            val exported = Storage.exportJobFiles(this, dir, sub)
-            if (exported.isEmpty()) error("İndirme tamamlandı ama dosya bulunamadı.")
-            val files = exported.map { it.first }
-            val uris = exported.map { it.second }
-
-            DownloadQueue.update(id) { it.copy(status = JobStatus.DONE, files = files, uris = uris, stage = "", speed = "", eta = "") }
-            record(id, ok = true, error = null, files = files, uris = uris)
-            KLog.i("İndirme", "Tamamlandı: ${cur.title} → ${files.joinToString()}")
-            KLog.jobEnd(id, ok = true, note = files.joinToString())
-            doneNotification(job.title, "[OK] ${files.size} dosya kaydedildi", ok = true)
+            exportAndFinish(id, job, dir)
         } catch (t: Throwable) {
             limitJob?.cancel()
+            if (DownloadQueue.get(id)?.status == JobStatus.CANCELED) YtDlp.reapChildren(id)
             dir.deleteRecursively()
             if (DownloadQueue.get(id)?.status == JobStatus.CANCELED) {
                 KLog.jobEnd(id, ok = false, note = "(iptal)")
@@ -199,6 +233,39 @@ class DownloadService : Service() {
             record(id, ok = false, error = msg, files = emptyList())
             doneNotification(job.title, "[HATA] $msg", ok = false)
         }
+    }
+
+    /** İnen dosyaları kalıcı klasöre taşır ve işi bitirir. Kopyalanamayanlar silinmez, "Tekrar dene" ile kopyalanır. */
+    private fun exportAndFinish(id: String, job: DownloadJob, dir: java.io.File) {
+        DownloadQueue.update(id) { it.copy(status = JobStatus.PROCESSING, stage = "Dosyalar kaydediliyor…", percent = 100f) }
+        val cur = DownloadQueue.get(id) ?: job
+        val sub = if (cur.isLive || cur.channel.isNotBlank()) Storage.liveSubFolder(cur.channel) else ""
+        val result = Storage.exportJobFiles(this, dir, sub)
+        val files = cur.files + result.saved.map { it.first }
+        val uris = cur.uris + result.saved.map { it.second }
+        DownloadQueue.update(id) { it.copy(files = files, uris = uris) }
+        if (result.failed.isNotEmpty()) {
+            exportFailed(id, cur, result.cause)
+            return
+        }
+        if (files.isEmpty()) error("İndirme tamamlandı ama dosya bulunamadı.")
+
+        DownloadQueue.update(id) { it.copy(status = JobStatus.DONE, pendingExport = false, error = null, stage = "", speed = "", eta = "") }
+        record(id, ok = true, error = null, files = files, uris = uris)
+        KLog.i("İndirme", "Tamamlandı: ${cur.title} → ${files.joinToString()}")
+        KLog.jobEnd(id, ok = true, note = files.joinToString())
+        val missing = if (cur.failedItems > 0) " · ${cur.failedItems} video indirilemedi" else ""
+        doneNotification(cur.title, "[OK] ${files.size} dosya kaydedildi$missing", ok = true)
+    }
+
+    private fun exportFailed(id: String, job: DownloadJob, cause: Throwable?) {
+        val why = if (FileExporter.isStorageFull(cause)) "Depolama dolu. Yer açıp" else "Dosya kaydedilemedi (${cause?.message ?: "bilinmeyen hata"})."
+        val msg = "$why \"Tekrar dene\"ye bas; video yeniden inmez."
+        KLog.e("İndirme", "Kopyalanamadı: ${job.title} · $cause")
+        KLog.jobEnd(id, ok = false, error = cause)
+        DownloadQueue.update(id) { it.copy(status = JobStatus.FAILED, pendingExport = true, error = msg, stage = "", speed = "", eta = "") }
+        record(id, ok = false, error = msg, files = emptyList())
+        doneNotification(job.title, "[HATA] $msg", ok = false)
     }
 
     /** Tarayıcı yedek yöntemi (YouTube hariç tüm siteler). true: dosya [dir] içine indi */

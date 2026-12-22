@@ -98,7 +98,7 @@ object DownloadQueue {
 
     fun retry(context: Context, id: String) {
         val job = get(id) ?: return
-        update(id) { it.copy(status = JobStatus.QUEUED, percent = 0f, error = null, stage = "", speed = "", eta = "", stopRequested = false, liveSize = "", liveElapsed = "") }
+        update(id) { it.copy(status = JobStatus.QUEUED, percent = 0f, error = null, stage = "", speed = "", eta = "", stopRequested = false, liveSize = "", liveElapsed = "", failedItems = if (it.pendingExport) it.failedItems else 0) }
         ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
     }
 

@@ -1,0 +1,46 @@
+package io.github.samulvanunu.konsey
+
+import io.github.samulvanunu.konsey.core.DownloaderArgs
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DownloaderArgsTest {
+
+    /** yt-dlp'nin --downloader için kabul ettiği ön ekler. "https" yok: "http" ikisini de kapsar. */
+    private val ytdlpKeys = setOf("http", "ftp", "m3u8", "dash", "rtsp", "rtmp", "mms")
+
+    private fun values(fast: Boolean, key: String) =
+        DownloaderArgs.build(fast, 8).filter { it.first == key }.map { it.second }
+
+    @Test
+    fun aria2cNameIsExact() {
+        // Ön ek ya da yol eklenirse kütüphane adı tanımaz ve sertifika ayarını vermez
+        assertTrue("libaria2c.so" in values(true, "--downloader"))
+    }
+
+    @Test
+    fun onlyKnownPrefixesAreUsed() {
+        values(true, "--downloader").filter { ':' in it }.forEach { v ->
+            val keys = v.substringBefore(':').split(',')
+            assertTrue("yt-dlp bu ön eki tanımaz: $v", keys.all { it in ytdlpKeys })
+        }
+    }
+
+    @Test
+    fun segmentedVideosStayNative() {
+        assertTrue("m3u8,dash:native" in values(true, "--downloader"))
+    }
+
+    @Test
+    fun normalModeHasNoExternalDownloader() {
+        assertTrue(values(false, "--downloader").isEmpty())
+        assertEquals(listOf("10M"), values(false, "--http-chunk-size"))
+    }
+
+    @Test
+    fun fragmentsAreClamped() {
+        assertTrue(("--concurrent-fragments" to "1") in DownloaderArgs.build(true, 0))
+        assertTrue(("--concurrent-fragments" to "16") in DownloaderArgs.build(true, 99))
+    }
+}

@@ -184,6 +184,10 @@ data class DownloadJob(
     val channel: String = "",
     /** YouTube hızlı istemcisi ("" = yt-dlp varsayılanı) */
     val ytClient: String = "",
+    /** Playlist: listeden indirilemeyen video sayısı (silinmiş, gizli vb.) */
+    val failedItems: Int = 0,
+    /** İndirme bitti ama dosya kalıcı klasöre kopyalanamadı; "Tekrar dene" yeniden indirmeden kopyalar */
+    val pendingExport: Boolean = false,
 ) {
     val detail: String
         get() = buildList {
@@ -196,6 +200,7 @@ data class DownloadJob(
             )
             extras.clip?.let { add("Kesit ${it.display}") }
             playlistItems?.let { items -> add("${items.split(',').size} video") }
+            if (failedItems > 0) add("$failedItems video indirilemedi")
         }.joinToString(" · ")
 }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import io.github.samulvanunu.konsey.download.SavedFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -18,7 +19,6 @@ import java.util.concurrent.TimeUnit
  */
 object YtDlp {
 
-    private const val FILE_MARK = "__KONSEY_FILE__|"
     private const val META_MARK = "__KONSEY_META__|"
     private const val SEP = " ⟫ "
     private val speedRegex = Regex("""at\s+(~?\s*[\d.]+\s*[KMGT]?i?B/s)""")
@@ -468,7 +468,7 @@ object YtDlp {
         req.addOption("--progress")
         req.addOption("--no-mtime")
         if (KLog.verbose) req.addOption("--verbose")
-        req.addOption("--print", "after_move:$FILE_MARK%(filepath)s")
+        req.addOption("--print", SavedFile.PRINT)
         // Toplu indirmede başlık ve kapak, indirme başlamadan önce yt-dlp'den gelir
         // Canlı kayıtta kanal adı (klasör için) da buradan gelir
         if (job.titlePending || job.isLive) {
@@ -490,19 +490,7 @@ object YtDlp {
         // aria2c: dosyayı parçalara bölüp 16 bağlantıyla indirir (SnapTube gibi uygulamaların yaptığı).
         // Kapalıysa yt-dlp'nin kendi indiricisi parçalı videolarda birden çok parçayı aynı anda çeker.
         if (!job.isLive) {
-            // Parçalı (HLS/DASH) videolar her durumda yt-dlp'nin kendi indiricisiyle, parçalar aynı anda
-            req.addOption("--concurrent-fragments", settings.fragments.coerceIn(1, 16).toString())
-            if (fast) {
-                // aria2c yalnızca düz dosyalarda (http/https). HLS/DASH'te kullanmak güvenlik açığıydı
-                // (CVE-2026-50574) ve yt-dlp bu desteği kaldırdı.
-                req.addOption("--downloader", "http,https:libaria2c.so")
-                req.addOption("--downloader", "m3u8,dash:native")
-                // yt-dlp zaten -x16 -s16 verir; küçük dosyalar da bölünsün diye parça boyutunu düşür
-                req.addOption("--downloader-args", "aria2c:-k1M")
-            } else {
-                // YouTube tek bağlantıyı yavaşlatır; 10 MB'lık parçalar halinde istemek bunu aşar
-                req.addOption("--http-chunk-size", "10M")
-            }
+            DownloaderArgs.build(fast, settings.fragments).forEach { (k, v) -> req.addOption(k, v) }
         }
 
         // ---------- Canlı yayın kaydı ----------
@@ -574,6 +562,8 @@ object YtDlp {
         /** Toplu indirme: (başlık, kapak, site) */
         /** başlık, kapak, site, kanal */
         val meta: List<String>? = null,
+        /** Bu satırla biten dosya (playlist'te videolar tek tek biter) */
+        val saved: SavedFile? = null,
     )
 
     /** aria2c özet satırı: "[#2089b0 4.0MiB/33.2MiB(12%) CN:16 DL:2.1MiB ETA:14s]" */
@@ -622,19 +612,26 @@ object YtDlp {
                     liveSize = live?.groupValues?.get(1)?.replace(" ", "") ?: "",
                     liveElapsed = live?.groupValues?.get(2) ?: "",
                     meta = meta,
+                    saved = SavedFile.parse(line),
                 )
             )
         }
         return response.out.lineSequence()
-            .map { it.trim() }
-            .filter { it.startsWith(FILE_MARK) }
-            .map { it.removePrefix(FILE_MARK).trim() }
-            .filter { it.isNotEmpty() && it != "NA" }
+            .mapNotNull { SavedFile.parse(it)?.path }
             .toList()
     }
 
     fun cancel(processId: String) {
         runCatching { YoutubeDL.getInstance().destroyProcessById(processId) }
+        kotlin.concurrent.thread(name = "konsey-reaper", isDaemon = true) { reapChildren(processId) }
+    }
+
+    /**
+     * İşin aria2c / ffmpeg süreçlerini kapatır ve kapanmalarını bekler (en fazla birkaç saniye).
+     * Kütüphanenin iptali yalnızca Python'u kapatıyor. Ana iş parçacığında çağrılmamalı.
+     */
+    fun reapChildren(processId: String) {
+        ProcessReaper.reap(processId) { pid, signal -> android.system.Os.kill(pid, signal) }
     }
 
     /** yt-dlp'nin uzun çıktısından asıl hata satırı */
@@ -666,6 +663,7 @@ object YtDlp {
             "unable to access the Reddit API" in text || "blocked by network security" in text ->
                 "Reddit bu internet bağlantısını (IP adresini) engelliyor. VPN / tünel uygulaması açıksa kapatıp tekrar deneyin ya da mobil veri ↔ Wi-Fi değiştirin."
             "Unsupported URL" in text -> "Bu bağlantı desteklenmiyor."
+            "No space left" in text || "ENOSPC" in text -> "Telefonun depolaması dolu. Yer açıp tekrar deneyin."
             "File name too long" in text || "unable to open for writing" in text ->
                 "Dosya adı çok uzun. Bu sürümde düzeltildi; tekrar deneyin."
             "Unable to resolve host" in text || "Failed to resolve" in text || "Network is unreachable" in text ->

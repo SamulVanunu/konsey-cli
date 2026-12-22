@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
+import java.io.OutputStream
 
 /**
  * src/config.mjs karşılığı: kalıcı ayarlar, geçmiş (history.json), çerez dosyası
@@ -546,7 +548,7 @@ object Storage {
     /**
      * yt-dlp önce uygulamanın kendi önbellek klasörüne indirir (yarım dosyalar görünmesin diye),
      * sonra bitmiş dosyalar Download/KONSEY (ses ise Music/KONSEY) altına kopyalanır.
-     * Döndürülen değer: (kullanıcıya gösterilecek göreli yol, oynatıcı için içerik adresi) çiftleri.
+     * Kopyalanamayan dosyalar silinmez, sonuçta "failed" olarak döner.
      */
     const val LIVE_FOLDER = "Canlı"
 
@@ -559,22 +561,15 @@ object Storage {
     /** Canlı kayıtların alt klasörü: Canlı/<Kanal> */
     fun liveSubFolder(channel: String) = "$LIVE_FOLDER/${safeFolder(channel)}"
 
-    fun exportJobFiles(context: Context, srcDir: File, subFolder: String = ""): List<Pair<String, String>> {
+    fun exportJobFiles(context: Context, srcDir: File, subFolder: String = ""): FileExporter.Result {
         val settings = _settings.value
-        val result = mutableListOf<Pair<String, String>>()
-        srcDir.walkTopDown()
-            .filter { it.isFile }
-            .filterNot { it.name.endsWith(".part") || it.name.contains(".part-Frag") || it.name.endsWith(".ytdl") || it.name.endsWith(".temp") }
-            .forEach { file ->
-                val rel = file.relativeTo(srcDir).parent.orEmpty()
-                val isAudio = file.extension.lowercase() in audioExt
-                val base = if (isAudio && settings.audioToMusic) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_DOWNLOADS
-                val relDir = listOf(base, FOLDER, subFolder, rel).filter { it.isNotEmpty() }.joinToString("/")
-                val uri = copyToPublic(context, file, relDir, isAudio)
-                if (uri != null) result += "$relDir/${file.name}" to uri
-            }
-        srcDir.deleteRecursively()
-        return result
+        return FileExporter.export(srcDir) { file ->
+            val rel = file.relativeTo(srcDir).parent.orEmpty()
+            val isAudio = file.extension.lowercase() in audioExt
+            val base = if (isAudio && settings.audioToMusic) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_DOWNLOADS
+            val relDir = listOf(base, FOLDER, subFolder, rel).filter { it.isNotEmpty() }.joinToString("/")
+            "$relDir/${file.name}" to copyToPublic(context, file, relDir, isAudio)
+        }
     }
 
     private fun mimeOf(f: File): String = when (f.extension.lowercase()) {
@@ -595,7 +590,8 @@ object Storage {
         else -> "application/octet-stream"
     }
 
-    private fun copyToPublic(context: Context, file: File, relDir: String, isAudio: Boolean): String? = runCatching {
+    /** Dosyayı genel klasöre kopyalar ve içerik adresini döndürür; olmazsa yarım kopyayı silip hata fırlatır */
+    private fun copyToPublic(context: Context, file: File, relDir: String, isAudio: Boolean): String {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val collection = if (isAudio && relDir.startsWith(Environment.DIRECTORY_MUSIC)) {
                 MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -609,21 +605,39 @@ object Storage {
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val resolver = context.contentResolver
-            val uri = resolver.insert(collection, values) ?: return@runCatching null
-            resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
-            values.clear()
-            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-            resolver.update(uri, values, null, null)
-            uri.toString()
-        } else {
-            @Suppress("DEPRECATION")
-            val dir = File(Environment.getExternalStorageDirectory(), relDir).apply { mkdirs() }
-            val target = File(dir, file.name)
-            file.copyTo(target, overwrite = true)
-            MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), null, null)
-            Uri.fromFile(target).toString()
+            val uri = resolver.insert(collection, values) ?: throw IOException("Dosya kaydı oluşturulamadı")
+            try {
+                val out = resolver.openOutputStream(uri) ?: throw IOException("Dosya yazmaya açılamadı")
+                copyFully(file, out)
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            } catch (e: Exception) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw e
+            }
+            return uri.toString()
         }
-    }.getOrNull()
+        @Suppress("DEPRECATION")
+        val dir = File(Environment.getExternalStorageDirectory(), relDir).apply { mkdirs() }
+        val target = File(dir, file.name)
+        // Önce geçici ada yaz: yarıda kalırsa aynı adlı eski dosya bozulmasın
+        val tmp = File(dir, ".konsey-${System.nanoTime()}.tmp")
+        try {
+            copyFully(file, tmp.outputStream())
+            if (!tmp.renameTo(target)) throw IOException("Dosya adı değiştirilemedi")
+        } catch (e: Exception) {
+            tmp.delete()
+            throw e
+        }
+        MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), null, null)
+        return Uri.fromFile(target).toString()
+    }
+
+    private fun copyFully(src: File, out: OutputStream) {
+        val n = out.use { o -> src.inputStream().use { it.copyTo(o, 256 * 1024) } }
+        if (n != src.length()) throw IOException("Eksik kopya: $n / ${src.length()} bayt")
+    }
 
     // ---------- Oynatıcı ----------
 
