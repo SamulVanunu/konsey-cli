@@ -374,7 +374,8 @@ class DownloadService : Service() {
                     else if (p.percent >= 0f) j.copy(
                         status = JobStatus.RUNNING,
                         percent = p.percent.coerceIn(0f, 100f),
-                        speed = p.speed,
+                        // aria2c özeti birkaç satırdır; hız yalnızca birinde yazar
+                        speed = p.speed.ifBlank { j.speed },
                         eta = if (p.etaSeconds > 0) Format.secondsToStamp(p.etaSeconds.toDouble()) else "",
                         stage = "",
                     ) else j
